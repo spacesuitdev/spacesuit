@@ -5,7 +5,7 @@ title: Radio control plane and multi-project Mission Control
 status: review
 owners: ['@emyhrer']
 created: '2026-08-24'
-updated: '2026-12-14'
+updated: '2026-12-27'
 spec_ref: spec/work-packages/021-multi-project-mission-control/spec.md
 requirements_impacted: [FR-CONFIGURATION-POLICY-001-CONFIG, HLR-PLATFORM-008, FR-ENVIRONMENT-005-RADIO-SESSION, FR-HOST-CONTROL-004-DURABILITY, FR-HOST-CONTROL-008-RADIO, FR-HOST-CONTROL-009-RUNTIME-CONTROLLER, FR-RADIO-002-SLACK-SOCKET, FR-RADIO-004-AGENT-DRIVER, FR-RADIO-007-LIFECYCLE, FR-RADIO-008-MISSION-CONTROL, FR-RADIO-009-CONCURRENT-AGENTS, FR-RADIO-010-CATALOG-CONTROLS, FR-RADIO-011-NOTIFICATIONS, NFR-PLATFORM-REL-003, NFR-PLATFORM-SEC-003, NFR-PLATFORM-PRIV-002]
 interfaces_touched: [IFC-CODEX-SESSION-001, IFC-RADIO-PROVIDER-001, IFC-RADIO-AGENT-DRIVER-001, IFC-ENVIRONMENT-RADIO-SESSION-001, IFC-HOST-CONTROL-OPERATIONS-001, IFC-HOST-CONTROL-RUNTIME-002]
@@ -26,6 +26,10 @@ Check it before transport I/O, including immediately after process restart.
 Keep normal Socket Mode intake, live delivery and other methods independent.
 
 ## T019 Slack follow-up delivery
+
+Separate controller context from user input in the existing native driver
+when constructing a turn. Preserve the command identity, attachment admission,
+result collection and recovery paths. Delivery order is unchanged.
 
 Keep ordinary text as authenticated message input. Reuse the existing
 expected-turn steer and stable client message identity when an active turn is

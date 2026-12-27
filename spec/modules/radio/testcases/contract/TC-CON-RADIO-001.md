@@ -7,7 +7,7 @@ status: draft
 module: radio
 owners: ['@emyhrer']
 created: '2026-08-14'
-updated: '2026-12-15'
+updated: '2026-12-27'
 level: contract
 verifies: [FR-RADIO-001-BINDING, FR-RADIO-003-AUTHORITY, FR-RADIO-004-AGENT-DRIVER, FR-RADIO-005-ATTACHMENTS, FR-RADIO-006-DELIVERY, IFC-RADIO-AGENT-DRIVER-001, IFC-RADIO-PROVIDER-001, IFC-ENVIRONMENT-RADIO-SESSION-001]
 spec_refs: [SPEC-RADIO-001-CORE, SPEC-RADIO-002-SLACK]
@@ -35,6 +35,13 @@ automated_by: []
    fixtures exist for all three contracts.
 
 ## Steps
+
+Start and resume a Radio task with a prepared result directory and no
+attachments. Compare the live and reopened user item with the exact owner
+sentence and client ID, including literal text that resembles instructions.
+Check that the model receives the current job's path and limits separately.
+Repeat with a caption, a native image and a non-image file, then with files
+alone. Verify untrusted notices, the file-only count and recoverable identity.
 
 Project/session presentation amendment: round-trip validated session metadata
 through existing native and Controller registration, including default/named

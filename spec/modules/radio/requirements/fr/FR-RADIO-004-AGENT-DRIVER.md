@@ -9,7 +9,7 @@ owners: ['@emyhrer']
 priority: must
 risk: high
 created: '2026-08-14'
-updated: '2026-10-27'
+updated: '2026-12-27'
 derived_from: [HLR-PLATFORM-002, HLR-PLATFORM-007]
 depends_on: [FR-RADIO-003-AUTHORITY, IFC-RADIO-AGENT-DRIVER-001, IFC-ENVIRONMENT-RADIO-SESSION-001]
 applies_nfr: [NFR-PLATFORM-REL-003, NFR-PLATFORM-SEC-003]
@@ -88,6 +88,16 @@ SHALL remain usable. Transport loss, malformed responses and unverifiable
 runtime identity SHALL retain their existing failure protections.
 
 ## Scenarios / acceptance criteria (source of truth)
+
+### Slack input in native history
+
+```gherkin
+Given an owner sends a Slack message with or without attachments
+When Radio starts or resumes the task
+Then the live and reopened native user item preserves the owner's text and client identity
+And controller file instructions and paths reach the model outside the displayed user text
+And a file-only message remains identifiable after reconnect
+```
 
 ### AC-1: Resume the authoritative thread
 

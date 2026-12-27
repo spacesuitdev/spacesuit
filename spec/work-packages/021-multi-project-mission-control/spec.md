@@ -5,7 +5,7 @@ title: Radio control plane and multi-project Mission Control
 status: review
 owners: ['@emyhrer']
 created: '2026-08-24'
-updated: '2026-10-07'
+updated: '2026-12-27'
 modules_touched: [platform, configuration-policy, host-control, environment, codex, radio, network-control, backend-docker]
 interfaces_touched: [IFC-CODEX-SESSION-001, IFC-CONFIGURATION-POLICY-PLAN-001, IFC-ENVIRONMENT-RADIO-SESSION-001, IFC-HOST-CONTROL-OPERATIONS-001, IFC-HOST-CONTROL-RUNTIME-002, IFC-RADIO-AGENT-DRIVER-001, IFC-RADIO-PROVIDER-001]
 requirements_impacted:
@@ -47,6 +47,11 @@ retry deadline applies across attached chats for the same app and workspace
 and survives Hub restart. Other methods remain usable.
 
 ## T019 Slack follow-up delivery (2026-12-05)
+
+When Slack starts or resumes a task, the owner sees their message in
+native history. Radio's file handling instructions and staging paths stay
+out of the displayed message even when no files were attached. Codex still
+receives the information needed to read attachments and return requested files.
 
 Send ordinary owner text to the attached active Codex turn immediately by
 default. An idle chat starts its next turn. The owner can explicitly queue a

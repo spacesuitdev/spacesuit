@@ -7,7 +7,7 @@ status: draft
 module: radio
 owners: ['@emyhrer']
 created: '2026-08-14'
-updated: '2026-10-09'
+updated: '2026-12-27'
 implements:
 - FR-RADIO-001-BINDING
 - FR-RADIO-003-AUTHORITY
@@ -257,7 +257,13 @@ supplied on the provider wire. Unsupported records fail without rewriting work.
     the exact environment session. Provider file IDs, bearer URLs, credentials,
     and arbitrary destinations never cross that boundary.
 17. For results, prepare one fixed owned result-drop root for the exact Radio
-    job through the session. After terminal turn state, accept only stable direct
+    job through the session. On `turn/start`, put only the controller's
+    per-job output guidance in application `additionalContext`. Pass non-image
+    attachment notices as untrusted context. Preserve owner text, native images
+    and `clientUserMessageId`. If input would otherwise be empty, use a short
+    file count so the turn retains a user item for recovery. Never interpret
+    owner text as controller guidance or strip it from existing history.
+    After terminal turn state, accept only stable direct
     regular files within count/size/aggregate/expiry/no-link bounds and deliver
     them only to the attached provider conversation. Model or provider content
     never selects a source path.
