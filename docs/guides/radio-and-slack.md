@@ -583,6 +583,11 @@ pairing does not change its network policy. See [direct phone Remote](../referen
 
 ## Attachments and results
 
+When you start or continue a task from Slack, Codex Desktop shows your
+message as you wrote it. If you send only non-image files, the message
+shows a file count. Radio passes file locations and export instructions
+to Codex separately. Existing messages keep their original text.
+
 Inbound Slack files are downloaded by the trusted Hub. It checks
 provider hosts and redirects, size and count bounds, content type, safe names,
 regular-file ownership, archives, and staging paths before exposing verified
