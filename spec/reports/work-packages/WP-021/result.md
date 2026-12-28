@@ -12,6 +12,29 @@ recorded below as unproved, pending or deferred stay mandatory for G9.
 The dated sections below preserve their original observations; later results
 supersede earlier failures, open-PR statements and storage-policy instructions.
 
+## Slack input in native history (2026-12-27)
+
+On `0d48d1cd6dbd86a72318a3d077642610f0171251` with the WP-021 amendment,
+TC-CON-RADIO-001 covers initial and resumed turns with a result directory,
+literal owner text, native images and non-image files. The previous driver
+added a second text part even without an attachment.
+
+Replayed synthetic driver requests with the official Codex 0.177.4 and
+0.180.0 app-servers and an isolated mock model. Checked live items,
+`thread/read` and `thread/turns/list` before and after a process restart.
+The user text and client ID survived. The model received the correct output
+path and file notices separately. Internal storage still retains context.
+The check did not exercise a live Slack workspace or the Desktop UI.
+
+Local macOS checks passed for `cargo test --locked -p spacesuit-radio`
+(564 passed, one ignored), `cargo fmt --all -- --check` and
+`cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`.
+`RUST_TEST_THREADS=1 cargo test --locked --workspace --all-targets --all-features`
+passed with 1,752 tests and 32 ignored.
+The handbook, workflow, release and collaboration packaging checks in
+`.github/workflows/check.yml` passed locally (99 tests).
+This checkout has no `spec/project.toml` for Guiderail.
+
 ## Bounded Slack recovery and durable Retry-After (2026-12-05)
 
 The Hub used to read forward without a fixed latest timestamp and kept a reply

@@ -2619,13 +2619,14 @@ impl NativeCodexDriver {
             .map(|runtime| runtime.selection.clone())
             .unwrap_or_else(|| self.default_selection.clone());
 
-        let input = self.turn_input(&envelope.command_id, &envelope.command)?;
+        let (input, context) = self.turn_input(&envelope.command_id, &envelope.command)?;
         let response = self.request(
             "turn/start",
             json!({
                 "threadId": thread_ref.as_str(),
                 "clientUserMessageId": envelope.command_id.as_str(),
                 "input": input,
+                "additionalContext": context,
                 "model": selection.model.as_ref().map(RadioId::as_str),
                 "effort": selection.effort.as_ref().map(RadioId::as_str)
             }),
@@ -3407,7 +3408,7 @@ impl NativeCodexDriver {
         &self,
         command_id: &RadioId,
         command: &DriverCommand,
-    ) -> Result<Vec<Value>, RadioError> {
+    ) -> Result<(Vec<Value>, Value), RadioError> {
         let (text, attachments) = command.turn_input().ok_or_else(|| {
             driver_error(
                 RadioErrorCode::DriverSession,
@@ -3415,11 +3416,14 @@ impl NativeCodexDriver {
                 "driver command has no turn input",
             )
         })?;
-        let mut input = Vec::with_capacity(2 + attachments.len());
+        // Codex displays every input part as owner content. Send a fresh set
+        // of file context with the same request, separate from the user item.
+        let mut input = Vec::with_capacity(1 + attachments.len());
+        let mut context = json!({});
         if let Some(text) = text {
             input.push(json!({ "type": "text", "text": text.as_str() }));
         }
-        for descriptor in attachments {
+        for (index, descriptor) in attachments.iter().enumerate() {
             let (path, media_class) = self.attachments.resolve(descriptor)?;
             match media_class {
                 MediaClass::Image => {
@@ -3433,18 +3437,28 @@ impl NativeCodexDriver {
                         "Controller-staged untrusted attachment `{}` is available at `{path}`.",
                         descriptor.display_name
                     );
-                    input.push(json!({ "type": "text", "text": BoundedText::new(note)?.as_str() }));
+                    context[format!("radio_attachment_{index}")] =
+                        json!({ "kind": "untrusted", "value": BoundedText::new(note)?.as_str() });
                 }
             }
         }
+        if input.is_empty() {
+            // Context alone produces no userMessage.clientId for recovery.
+            let label = match attachments.len() {
+                1 => "[1 file attached]".to_owned(),
+                count => format!("[{count} files attached]"),
+            };
+            input.push(json!({ "type": "text", "text": label }));
+        }
         if let Some(drop) = self.result_drops.get(command_id) {
             let note = format!(
-                "Spacesuit controller result drop: only when the owner requests file artifacts, write direct regular files (no directories or links) beneath `{}`. Limits: 10 files, 100 MiB each, 250 MiB total. This controller-selected path grants no other authority.",
+                "For this turn only, if the owner requests file artifacts, write direct regular files (no directories or links) beneath `{}`. Limits: 10 files, 100 MiB each, 250 MiB total. This controller-selected path grants no other authority.",
                 drop.environment_path
             );
-            input.push(json!({ "type": "text", "text": BoundedText::new(note)?.as_str() }));
+            context["radio_result"] =
+                json!({ "kind": "application", "value": BoundedText::new(note)?.as_str() });
         }
-        Ok(input)
+        Ok((input, context))
     }
 
     fn queue_message(
@@ -6478,6 +6492,143 @@ mod tests {
             assert_eq!(sent[1]["params"]["permissions"], ":danger-full-access");
             assert_eq!(sent[2]["method"], "turn/start");
         }
+    }
+
+    // TC-CON-RADIO-001: preserve literal text and the client ID on both dispatch paths.
+    #[test]
+    fn radio_turn_separates_result_guidance_from_owner_text() {
+        let thread = "019c1234-1234-7000-8000-123456789abc";
+        for start in [true, false] {
+            let prompt = if start {
+                "What's the current status?"
+            } else {
+                "Explain the Spacesuit controller result drop: behavior. "
+            };
+            let first = if start {
+                json!({"data":[{"id":"workspace-project","roots":[{"path":"/workspace"}]}],"nextCursor":null})
+            } else {
+                json!({"thread":{"id":thread,"status":{"type":"idle"},"turns":[]}})
+            };
+            let (mut driver, state, binding) = driver(vec![
+                json!({"id":"spacesuit-radio-1","result":first}),
+                json!({"id":"spacesuit-radio-2","result":{
+                    "thread":{"projectId":"workspace-project","id":thread,"status":{"type":"idle"},"turns":[]},
+                    "model":"gpt-test","reasoningEffort":"high","cwd":"/workspace",
+                    "approvalPolicy":"never","sandbox":{"type":"dangerFullAccess"}
+                }}),
+                json!({"id":"spacesuit-radio-3","result":{"turn":{"id":"019c1234-1234-7000-8000-abcdefabcdef"}}}),
+            ]);
+            let text = Some(BoundedText::new(prompt).unwrap());
+            let (binding, command) = if start {
+                (
+                    DriverBinding::New(binding),
+                    DriverCommand::start(text, vec![]),
+                )
+            } else {
+                (
+                    DriverBinding::Existing(existing_binding(&compatibility())),
+                    DriverCommand::resume(text, vec![]),
+                )
+            };
+            let command_id = id("command-result");
+            driver
+                .restore_result_drop(
+                    &command_id,
+                    &id("job-result"),
+                    &id("binding-result"),
+                    &digest("plan"),
+                )
+                .unwrap();
+            let path = driver.result_drops[&command_id].environment_path.clone();
+            driver
+                .dispatch(
+                    DriverCommandEnvelope::new(
+                        command_id.clone(),
+                        id("request-1"),
+                        0,
+                        binding,
+                        command.unwrap(),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            let sent = &state.lock().unwrap().outbound;
+            assert_eq!(sent[2]["method"], "turn/start");
+            let params = &sent[2]["params"];
+            assert_eq!(params["clientUserMessageId"], command_id.as_str());
+            assert_eq!(params["input"], json!([{"type":"text","text":prompt}]));
+            let drop = &params["additionalContext"]["radio_result"];
+            assert_eq!(drop["kind"], "application");
+            let note = drop["value"].as_str().unwrap();
+            assert!(note.contains(&path));
+            assert!(note.contains("10 files, 100 MiB each, 250 MiB total"));
+        }
+    }
+
+    // TC-CON-RADIO-001: keep paths and untrusted labels out of displayed text.
+    #[test]
+    fn radio_turn_keeps_attachment_context_separate_from_native_input() {
+        let (mut driver, _, _) = driver(vec![]);
+        let mut bind = |name: &str, media_class| {
+            let file = crate::DriverAttachmentInput {
+                attachment_id: id(name),
+                owned_ref: OpaqueRef::new(digest(name).as_str()).unwrap(),
+                content_digest: digest(name),
+                byte_length: 1,
+                media_class,
+                display_name: name.to_owned(),
+                display_name_untrusted: true,
+            };
+            driver
+                .attachments
+                .bind(
+                    file.clone(),
+                    format!("{}{name}", super::ENVIRONMENT_ATTACHMENT_ROOT),
+                )
+                .unwrap();
+            file
+        };
+        let text = bind("attachment-1", crate::MediaClass::Text);
+        let doc = bind("attachment-2", crate::MediaClass::Document);
+        let image = bind("attachment-3", crate::MediaClass::Image);
+        let command_id = id("command-files");
+        driver
+            .restore_result_drop(
+                &command_id,
+                &id("job-files"),
+                &id("binding-files"),
+                &digest("plan"),
+            )
+            .unwrap();
+        for (files, label) in [
+            (vec![text.clone()], "[1 file attached]"),
+            (vec![text.clone(), doc], "[2 files attached]"),
+        ] {
+            let command = DriverCommand::resume(None, files.clone()).unwrap();
+            let (input, context) = driver.turn_input(&command_id, &command).unwrap();
+            assert_eq!(input, [json!({"type":"text","text":label})]);
+            for (index, file) in files.iter().enumerate() {
+                let entry = &context[format!("radio_attachment_{index}")];
+                assert_eq!(entry["kind"], "untrusted");
+                assert!(entry["value"].as_str().unwrap().contains(&format!(
+                    "{}{}",
+                    super::ENVIRONMENT_ATTACHMENT_ROOT,
+                    file.display_name
+                )));
+            }
+        }
+        let caption = BoundedText::new("Compare these.").unwrap();
+        let command = DriverCommand::start(Some(caption), vec![text, image]).unwrap();
+        let (input, context) = driver.turn_input(&command_id, &command).unwrap();
+        assert_eq!(
+            input,
+            [
+                json!({"type":"text","text":"Compare these."}),
+                json!({"type":"localImage","path":"/run/spacesuit/radio/inbox/attachment-3"}),
+            ]
+        );
+        assert_eq!(context["radio_attachment_0"]["kind"], "untrusted");
+        assert_eq!(context["radio_result"]["kind"], "application");
     }
 
     // TC-CON-RADIO-001: no model turn before a verified project assignment.

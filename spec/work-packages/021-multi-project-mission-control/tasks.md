@@ -5,7 +5,7 @@ title: Radio control plane and multi-project Mission Control
 status: review
 owners: ['@emyhrer']
 created: '2026-08-24'
-updated: '2026-10-14'
+updated: '2026-12-27'
 plan_ref: spec/work-packages/021-multi-project-mission-control/plan.md
 ---
 
@@ -21,6 +21,14 @@ plan_ref: spec/work-packages/021-multi-project-mission-control/plan.md
 3. Qualify with a real Slack outage on a disposable Project A chat, compare
    ordered native and Slack inputs and measure prompt and catch-up latency.
    Run package acceptance, merge, build from main and verify the deployed Hub.
+
+## T019 Slack input in native history
+
+1. Validate FR-RADIO-004-AGENT-DRIVER, SPEC-RADIO-001-CORE and TC-CON-RADIO-001.
+2. Exercise initial and resumed turns with plain text, files and images. Run
+   `cargo test --locked -p spacesuit-radio`.
+3. Check model input, live user items and reopened history with the official
+   app-server. Verify owner text, client identity and per-job file context.
 
 ## T019 Slack follow-up ordering
 
