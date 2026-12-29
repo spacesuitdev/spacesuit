@@ -2884,7 +2884,7 @@ fn activate_network_environment(
         mounts: projection_mounts,
         environment: projection_environment,
         files: projection_files,
-        context_injection,
+        context_injection: _,
         mut forwarded_secrets,
         authentication,
         managed_codex_requirements,
@@ -3443,7 +3443,6 @@ fn activate_network_environment(
         &resources,
         prior_projection_files,
         projection_files,
-        context_injection,
         managed_codex_requirements,
     )
     .map_err(provider_failure)?;

@@ -490,7 +490,7 @@ impl ConfigurationDocument {
         )
     }
 
-    /// Ordered project-relative context sources retained for later collision-safe projection.
+    /// Ordered project-relative context sources selected for the environment Codex guide.
     #[must_use]
     pub fn spacesuit_context_sources(&self) -> &[Value] {
         self.resolved_value

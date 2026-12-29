@@ -173,7 +173,7 @@
         "personal_instructions": {
           "type": "boolean",
           "default": true,
-          "description": "Copy the requesting user's local Codex AGENTS.md and AGENTS.override.md into the environment at launch or reconnect."
+          "description": "Include the requesting user's personal Codex instructions at launch or reconnect. With project context, use the nonblank override first, falling back to AGENTS.md."
         },
         "auto_update": {
           "type": "boolean",

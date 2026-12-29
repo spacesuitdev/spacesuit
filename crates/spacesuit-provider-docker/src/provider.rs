@@ -69,9 +69,9 @@ use spacesuit_core::{
         StderrObserver, SupervisedTermination, SupervisionLimits, supervise_child,
     },
     projections::{
-        AuthenticationMaterialization, AuthenticationSnapshot, ContextInjectionFile,
-        MaterializationReceipt, PreparedManagedCodexRequirements, ProjectionEnvironment,
-        ProjectionFile, ProjectionMount, SecretBytes, SourceVersion,
+        AuthenticationMaterialization, AuthenticationSnapshot, MaterializationReceipt,
+        PreparedManagedCodexRequirements, ProjectionEnvironment, ProjectionFile, ProjectionMount,
+        SecretBytes, SourceVersion,
         materialize::{self, safe_absolute_container_path},
     },
     workspace::{
@@ -2820,17 +2820,13 @@ impl DockerFoundationProvider {
         )
     }
 
-    pub fn publish_context_injection(
+    pub fn retire_workspace_context(
         &mut self,
         recorded: &DockerResourceSet,
-        files: Vec<ContextInjectionFile>,
-    ) -> Result<Vec<MaterializationReceipt>, ProviderFailure> {
-        materialize::publish_context(
-            &recorded.container_ownership,
-            &recorded.workspace_id,
-            files,
-            &mut |gate, argv, input| self.projection_command(recorded, gate, argv, input),
-        )
+    ) -> Result<(), ProviderFailure> {
+        materialize::retire_workspace_context(&mut |gate, argv, input| {
+            self.projection_command(recorded, gate, argv, input)
+        })
     }
 
     fn projection_command(

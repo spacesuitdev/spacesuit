@@ -7,8 +7,8 @@ use spacesuit_core::{
     backend::{CapturedExecResult, ProviderFailure, RuntimeTransportAccess},
     host_control::WorkloadGate,
     projections::{
-        AuthenticationSnapshot, ContextInjectionFile, PreparedManagedCodexRequirements,
-        ProjectionFile, ProjectionFileRecord, SecretBytes, materialize,
+        AuthenticationSnapshot, PreparedManagedCodexRequirements, ProjectionFile,
+        ProjectionFileRecord, SecretBytes, materialize,
     },
 };
 
@@ -240,9 +240,7 @@ impl KubernetesRuntimeProvider {
             return Err(requirements_conflict().into());
         }
         materialize::publish_launch_inputs(
-            resources.primary_ownership(),
             resources.runtime_user(),
-            resources.workspace_id(),
             inputs,
             &mut |command_budgets, argv, input| {
                 let (selected, primary, _) =
@@ -276,18 +274,13 @@ impl KubernetesRuntimeProvider {
         .map(|_| ())
     }
 
-    pub fn publish_context_injection(
+    pub fn retire_workspace_context(
         &self,
         resources: &KubernetesResourceSet,
-        files: Vec<ContextInjectionFile>,
     ) -> Result<(), ProviderFailure> {
-        materialize::publish_context(
-            resources.primary_ownership(),
-            resources.workspace_id(),
-            files,
-            &mut |gate, argv, input| self.materialization_command(resources, gate, argv, input),
-        )
-        .map(|_| ())
+        materialize::retire_workspace_context(&mut |gate, argv, input| {
+            self.materialization_command(resources, gate, argv, input)
+        })
     }
 
     pub fn authentication_matches(

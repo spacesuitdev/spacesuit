@@ -7,12 +7,12 @@ status: draft
 module: configuration-policy
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-12-14'
-version: 14.0.0
+updated: '2026-12-28'
+version: 15.0.0
 provided_by:
   module: configuration-policy
   spec: SPEC-CONFIGURATION-POLICY-001-PLAN
-breaking_change_from: '13.x'
+breaking_change_from: '14.x'
 deprecation_date: null
 ---
 
@@ -252,9 +252,8 @@ on an absent native host. Running environments keep their applied inputs.
   no Desktop or Remote rendering guarantee.
 - INV-5a: `spacesuit_context.injection` is closed and optional. Its `enabled`
   flag defaults true and `files` is an ordered unique list of project-relative
-  regular-file sources. It has no authored target or precedence. The
-  projection component later assigns and owns one independently randomized,
-  collision-checked target per source.
+  regular-file sources. It has no authored target or precedence. Projection
+  reserves both Codex home instruction names for one effective guide.
 - INV-5b: `agents.codex.commit_attribution` is an optional nonblank,
   control-free Git identity. It expands only to the private
   `codex.commitAttribution` value and never enters
@@ -490,6 +489,11 @@ fields remain errors.
 - `SPEC-RADIO-004-AGENT-COLLABORATION`
 
 ## Migration guidance
+
+Version 15 reserves both native Codex home instruction paths when injecting
+context, including when personal instructions are disabled. Keep public source
+lists unchanged and recapture the plan and files with matching native and
+controller builds.
 
 Version 14 makes the enabled GitHub connector default explicit for schema 1
 projects and includes the effective choice in saved input comparisons.

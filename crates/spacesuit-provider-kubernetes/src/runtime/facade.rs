@@ -16,8 +16,8 @@ use spacesuit_core::{
     host_control::{HostControlError, OwnershipProof},
     operations::{DestructivePreview, ResourceObservation},
     projections::{
-        AuthenticationSnapshot, ContextInjectionFile, PreparedManagedCodexRequirements,
-        ProjectionFile, ProjectionFileRecord,
+        AuthenticationSnapshot, PreparedManagedCodexRequirements, ProjectionFile,
+        ProjectionFileRecord,
     },
 };
 
@@ -192,12 +192,11 @@ impl RuntimeProvider for KubernetesRuntimeProvider {
     ) -> Result<Vec<ProjectionFileRecord>, ProviderFailure> {
         KubernetesRuntimeProvider::reconcile_projection_files(self, resources, previous, files)
     }
-    fn publish_context_injection(
+    fn retire_workspace_context(
         &mut self,
         resources: &KubernetesResourceSet,
-        files: Vec<ContextInjectionFile>,
     ) -> Result<(), ProviderFailure> {
-        KubernetesRuntimeProvider::publish_context_injection(self, resources, files)
+        KubernetesRuntimeProvider::retire_workspace_context(self, resources)
     }
     fn reconcile_codex_managed_requirements(
         &mut self,

@@ -7,12 +7,12 @@ status: draft
 module: projections
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-11-19'
-version: 5.1.0
+updated: '2026-12-28'
+version: 6.0.0
 provided_by:
   module: projections
   spec: SPEC-PROJECTIONS-001-MATERIALIZATION
-breaking_change_from: '4.x'
+breaking_change_from: '5.x'
 deprecation_date: null
 ---
 
@@ -165,19 +165,12 @@ source binding, never a generic ordinary-file target.
   digest; authentication material is never cached.
   Controller-side retrieval creates no environment network/DNS grant,
   credential, or backend identity.
-- INV-13b: A Spacesuit context-injection plan contains an ordered list of
-  trusted sources and no caller-selected target names. Every source receives
-  an independently generated cryptographically random suffix. Its complete
-  workspace name is checked against all filesystem entries, including broken
-  links, and all Git-index entries and is atomically reserved before
-  publication. Accepted names remain stable for the managed workspace
-  lifetime. The effective root `AGENTS.md` starts with one exact
-  `@<generated-name>` line per source in configured order and one blank
-  separator before unchanged authored content. Generated targets and the
-  effective instruction view are hidden from ordinary Git operations.
-  Reconnect and reset are idempotent; source removal and cleanup may remove
-  only ownership-proven generated targets, references, and exact exclude
-  entries and restore prior index treatment.
+- INV-13b: Ordered trusted project sources have no caller-selected target.
+  Compose their contents after effective personal guidance in the environment's
+  `$CODEX_HOME/AGENTS.md` at 0600. Claim both native instruction names,
+  prevent override shadowing, and use the same protected file capture,
+  reconciliation and cleanup rules as personal instructions. Repository files,
+  ignore rules and index flags remain under project control.
 - INV-14: AKS kubeconfig selects exactly Azure CLI, kubelogin, or workload
   identity when it uses an Azure credential path. The selected token-refresh
   behavior travels with that path; registry credentials and private-endpoint
@@ -284,9 +277,10 @@ opaque-channel changes are breaking.
 
 ## Migration guidance
 
-Not applicable to the unreleased replacement. Configuration, projection,
-host-control and Docker consumers adopt the current live/copy contract together;
-no legacy mode default or reverse-sync service is implemented.
+Upgrade native preparation and the Runtime Controller together and recapture
+registered inputs locally. Retire only verified workspace injection on retained
+volumes. Stop on ambiguous ownership and preserve the workspace for review.
+Docker and Kubernetes use the same prepared file contract.
 
 ## Versioning policy
 

@@ -203,10 +203,7 @@ pub fn validate_prepared_projections(
                         .target_path
                         .starts_with(&format!("{}/", expected.normalized_target))))
             || file.permissions > 0o777
-            || (super::PERSONAL_CODEX_INSTRUCTION_FILES
-                .iter()
-                .any(|(id, _)| *id == file.projection_id.as_str())
-                && file.permissions != 0o600)
+            || (file.is_codex_instruction() && file.permissions != 0o600)
             || file.content.expose(Digest::of_bytes) != file.integrity_digest
         {
             return Err(ProjectionError::target(
@@ -240,18 +237,45 @@ pub fn validate_prepared_projections(
             ));
         }
     }
-    if prepared.context_injection.len() > 64 {
-        return Err(ProjectionError::source("too many prepared context files"));
-    }
-    for file in &prepared.context_injection {
-        if !derived.descriptors.iter().any(|descriptor| {
-            descriptor.id == file.projection_id.as_str()
-                && descriptor.target_claim_id_digests.is_empty()
-        }) || file.preferred_name.is_empty()
-            || matches!(file.preferred_name.as_str(), "." | "..")
-            || file.preferred_name.contains(['/', '\\'])
-            || file.preferred_name.chars().any(char::is_control)
-            || file.content.expose(Digest::of_bytes) != file.integrity_digest
+    let injected = derived.declarations.iter().any(|declaration| {
+        matches!(declaration, ProjectionDeclaration::CodexInstructions { sources, .. } if !sources.is_empty())
+    });
+    if prepared.context_injection.is_empty() {
+        if injected {
+            let mut guides = prepared
+                .files
+                .iter()
+                .filter(|file| file.is_codex_instruction());
+            if !guides.next().is_some_and(|file| {
+                file.projection_id.as_str() == super::CODEX_CONTEXT
+                    && file.content_len() <= super::materialize::MAX_PROJECTION_BATCH_CONTENT_BYTES
+            }) || guides.next().is_some()
+            {
+                return Err(ProjectionError::target(
+                    "the effective Codex guide is missing or shadowed",
+                ));
+            }
+        }
+    } else {
+        // Previously applied captures identify workspace context separately.
+        // They remain readable for reconciliation, never new publication.
+        let sources = configuration.spacesuit_context_sources();
+        if !injected
+            || sources.len() != prepared.context_injection.len()
+            || sources.len() > super::MAX_CONTEXT_INJECTION_FILES
+            || prepared
+                .files
+                .iter()
+                .any(|f| f.projection_id.as_str() == super::CODEX_CONTEXT)
+            || sources
+                .iter()
+                .zip(&prepared.context_injection)
+                .any(|(source, file)| {
+                    source["id"].as_str() != Some(file.projection_id.as_str())
+                        || Digest::of_json(&source["source"]).ok().as_ref()
+                            != Some(&file.source_identity)
+                        || file.content.expose(Digest::of_bytes) != file.integrity_digest
+                })
         {
             return Err(ProjectionError::target(
                 "prepared context differs from its declaration",
@@ -421,8 +445,9 @@ pub(super) fn derive(
         declarations: Vec::new(),
         authentication: None,
     };
-    derive_spacesuit_context(value, &mut derived)?;
     if !enabled(value.pointer("/capabilities")) {
+        // Explicit project context is independent of host capabilities.
+        derive_codex_instructions(configuration, &mut derived)?;
         return Ok(derived);
     }
 
@@ -469,64 +494,59 @@ pub(super) fn derive(
     }
     derive_kubeconfig(value, &mut derived)?;
     derive_codex_configuration(value, &mut derived)?;
-    if value.pointer("/codex/personalInstructions") != Some(&Value::Bool(false)) {
-        for (id, filename) in super::PERSONAL_CODEX_INSTRUCTION_FILES {
-            let claim = claim_id(ProjectionTargetMechanism::Copy, id, None);
-            push_claim(
-                &mut derived,
-                claim.clone(),
-                TargetKind::Path,
-                format!("/home/{}/.codex/{filename}", runtime_user(value)?),
-                TargetAccess::Exclusive,
-            );
-            push_descriptor(
-                &mut derived,
-                id,
-                ProjectionSourceKind::HostPath,
-                ProjectionTargetMechanism::Copy,
-                vec![claim],
-            );
-        }
-        derived
-            .declarations
-            .push(ProjectionDeclaration::PersonalCodexInstructions);
-    }
+    derive_codex_instructions(configuration, &mut derived)?;
     collect_declarations(configuration, &mut derived)?;
     Ok(derived)
 }
 
-fn derive_spacesuit_context(
-    value: &Value,
+fn derive_codex_instructions(
+    configuration: &ConfigurationDocument,
     derived: &mut DerivedConfiguration,
 ) -> Result<(), ProjectionError> {
-    let Some(injection) = value.pointer("/spacesuitContext/injection") else {
-        return Ok(());
+    let value = configuration.resolved_value();
+    let personal = enabled(value.pointer("/capabilities"))
+        && value.pointer("/codex/personalInstructions") != Some(&Value::Bool(false));
+    let sources = if enabled(value.pointer("/spacesuitContext/injection")) {
+        configuration.spacesuit_context_sources().to_vec()
+    } else {
+        Vec::new()
     };
-    if !enabled(Some(injection)) {
+    if !personal && sources.is_empty() {
         return Ok(());
     }
-    let sources = injection
-        .get("sources")
-        .and_then(Value::as_array)
-        .ok_or_else(|| ProjectionError::contract("context injection sources are absent"))?;
-    for source in sources {
-        let id = text(source, "id")?;
-        if source.get("source").is_none() {
-            return Err(ProjectionError::contract(
-                "a context injection source is absent",
-            ));
-        }
-        push_descriptor(
+    // The same two exclusive names serve personal copies and composed
+    // instructions. No caller can supply an override beside the guide.
+    for (id, filename) in super::PERSONAL_CODEX_INSTRUCTION_FILES {
+        let claim = claim_id(ProjectionTargetMechanism::Copy, id, None);
+        push_claim(
             derived,
-            id,
-            ProjectionSourceKind::Context,
-            ProjectionTargetMechanism::Context,
-            Vec::new(),
+            claim.clone(),
+            TargetKind::Path,
+            format!("/home/{}/.codex/{filename}", runtime_user(value)?),
+            TargetAccess::Exclusive,
         );
-        derived
-            .declarations
-            .push(ProjectionDeclaration::SpacesuitContext(source.clone()));
+        if personal {
+            push_descriptor(
+                derived,
+                id,
+                ProjectionSourceKind::HostPath,
+                ProjectionTargetMechanism::Copy,
+                vec![claim.clone()],
+            );
+        }
+        if !sources.is_empty() && filename == "AGENTS.md" {
+            push_descriptor(
+                derived,
+                super::CODEX_CONTEXT,
+                ProjectionSourceKind::Context,
+                ProjectionTargetMechanism::Context,
+                vec![claim],
+            );
+        }
     }
+    derived
+        .declarations
+        .push(ProjectionDeclaration::CodexInstructions { personal, sources });
     Ok(())
 }
 
@@ -1673,27 +1693,53 @@ mod tests {
             }
         });
         let configuration = document(&value);
-        assert!(projection_target_claims(&configuration).unwrap().is_empty());
-        let plan = compile_test_plan(&configuration);
-        let manifest = compile_projection_manifest(&configuration, &plan).unwrap();
-        assert_eq!(manifest.descriptors().len(), 2);
+        let claims = projection_target_claims(&configuration).unwrap();
+        assert_eq!(claims.len(), 2);
         assert!(
-            manifest
-                .descriptors()
+            claims
                 .iter()
-                .all(|descriptor| descriptor.target_claim_id_digests().is_empty())
+                .all(|c| c.access == super::TargetAccess::Exclusive)
         );
-        let prepared = prepare_projection_set(manifest, directory.path()).unwrap();
-        assert_eq!(prepared.context_injection.len(), 2);
-        assert_eq!(prepared.context_injection[0].preferred_name(), "PROJECT.md");
-        assert_eq!(
-            prepared.context_injection[1].preferred_name(),
-            "SECURITY.md"
-        );
-        prepared.context_injection[0]
-            .try_clone_content()
-            .unwrap()
-            .expose(|bytes| assert_eq!(bytes, b"project context"));
+        let plan = compile_test_plan_with_claims(&configuration, &claims);
+        let manifest = compile_projection_manifest(&configuration, &plan).unwrap();
+        let mut prepared = prepare_projection_set(manifest, directory.path()).unwrap();
+        assert_eq!(prepared.files.len(), 1);
+        let guide = &prepared.files[0];
+        assert_eq!(guide.target_path(), "/home/developer/.codex/AGENTS.md");
+        assert_eq!(guide.permissions(), 0o600);
+        guide
+            .content
+            .expose(|bytes| assert_eq!(bytes, b"project context\n\nsecurity context"));
+        let validate = |set: &_| {
+            super::validate_prepared_projections(&configuration, set, plan.fingerprint(), None)
+        };
+        validate(&prepared).unwrap();
+        prepared.files[0].permissions = 0o644;
+        assert!(validate(&prepared).is_err());
+        prepared.files.clear();
+        assert!(validate(&prepared).is_err());
+
+        // Applied workspace snapshots still carry the exact ordered sources
+        // instead of claiming a home file they never wrote.
+        for source in configuration.spacesuit_context_sources() {
+            let path = directory
+                .path()
+                .join(source["source"]["path"].as_str().unwrap());
+            let bytes = fs::read(&path).unwrap();
+            prepared
+                .context_injection
+                .push(crate::projections::ContextInjectionFile {
+                    projection_id: super::Id::new(source["id"].as_str().unwrap()).unwrap(),
+                    source_identity: Digest::of_json(&source["source"]).unwrap(),
+                    preferred_name: path.file_name().unwrap().to_str().unwrap().into(),
+                    source_version: crate::projections::SourceVersion::random().unwrap(),
+                    integrity_digest: Digest::of_bytes(&bytes),
+                    content: crate::projections::SecretBytes::new(bytes).unwrap(),
+                });
+        }
+        validate(&prepared).unwrap();
+        prepared.context_injection.reverse();
+        assert!(validate(&prepared).is_err());
     }
 
     #[test]

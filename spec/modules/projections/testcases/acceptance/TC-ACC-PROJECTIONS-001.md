@@ -7,12 +7,17 @@ status: draft
 module: projections
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-08-28'
+updated: '2026-12-28'
 level: acceptance
 verifies: [FR-PROJECTIONS-001-INPUTS, FR-PROJECTIONS-002-CONTEXT, FR-PROJECTIONS-003-KUBECONFIG, FR-PROJECTIONS-004-SECRETS, FR-PROJECTIONS-005-REFRESH, NFR-PLATFORM-PRIV-001]
 spec_refs: [SPEC-PROJECTIONS-001-MATERIALIZATION]
 use_case_refs: [UC-KUBERNETES-001, UC-OPEN-001, UC-RECOVERY-001]
-automated_by: [crates/spacesuit-core/src/configuration/project.rs::tests::personal_instructions]
+automated_by:
+  - crates/spacesuit-core/src/configuration/project.rs::tests::personal_instructions
+  - crates/spacesuit-core/src/projections/prepare.rs::tests::codex_context_uses_effective_personal_instructions_and_stable_source_order
+  - crates/spacesuit-core/src/projections/current_inputs_tests.rs::codex_guide_refresh_detects_project_edits_and_skips_disabled_sources
+  - crates/spacesuit-core/src/projections/materialize/launch_tests.rs::codex_home_context_is_visible_before_tools_and_independent_of_git
+  - crates/spacesuit-core/src/projections/materialize/launch_tests.rs::retained_workspace_cleanup_preserves_authored_guides
 ---
 
 # TC-ACC-PROJECTIONS-001: Materialize explicit inputs credentials and context with safe refresh
@@ -63,15 +68,13 @@ automated_by: [crates/spacesuit-core/src/configuration/project.rs::tests::person
    `explicitOverrides`; reject moved refs,
    digest/cache drift, equal precedence, implicit collisions, and repository
    attempts to select host paths, authentication, overlays, or refresh. Inject
-   zero, one, and multiple ordered `spacesuit_context.injection.files`, giving
-   every source an independently random suffixed name that is checked against
-   filesystem entries (including broken links) and Git-index entries and then
-   atomically reserved. Place one exact `@<generated-name>` line per source at
-   the beginning of the effective root `AGENTS.md` in configured order and
-   publish selected skills to the native Codex discovery path. Repeat across
-   reconnect, reset, refresh, source removal, and cleanup without changed
-   names, duplicate references, visible Git changes, unowned deletion, or
-   implicit skill replacement.
+   zero, one and multiple ordered `spacesuit_context.injection.files` with
+   personal instructions enabled, overridden and disabled. Inspect the native
+   Codex prompt before tool use for complete, ordered, unduplicated context
+   alongside the repository guide. Exercise reconnect, source replacement,
+   removal, and preservation of unowned or drifted destinations. Commit edits
+   and merge both a newly tracked guide and a subsequent upstream change.
+   Check cleanup of owned workspace injection and native skill discovery.
 8. Resolve one-time and refreshable command-secret sources only after the
    owner locally previews the complete non-secret command/execution policy and
    accepts the exact command digest and plan. Verify direct typed argv,
@@ -115,12 +118,9 @@ automated_by: [crates/spacesuit-core/src/configuration/project.rs::tests::person
 - Read-only live views and copied targets never write back. Read-write live
   views change only their exact declared host path and are reported as
   expanded authority.
-- Ordered project context and selected skills are active at native Codex
-  discovery paths with independently collision-safe generated names,
-  deterministic reference order, stable workspace-lifetime identity, and no
-  committed/staged generated material or obscured authored context. Cleanup
-  restores the authored `AGENTS.md` and its prior Git-index treatment and
-  removes only owned generated targets and exact exclude entries.
+- The initial Codex prompt includes the effective personal instructions,
+  ordered project text and repository guide. Git sees only authored changes.
+  Cleanup preserves user content, and skills remain discoverable.
 - Missing, empty, unreadable, partial, concurrent, or unstable auth emits a
   visible metadata-only warning, retains a prior complete snapshot or injects
   none, and creates no empty or partial replacement. Integrity and exposure

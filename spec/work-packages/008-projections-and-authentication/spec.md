@@ -5,7 +5,7 @@ title: Projection and authentication materialization
 status: review
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-08-28'
+updated: '2026-12-28'
 modules_touched: [projections, codex, backend-docker]
 interfaces_touched: [IFC-BACKEND-DOCKER-PROVIDER-001, IFC-CODEX-SESSION-001, IFC-CONFIGURATION-POLICY-PLAN-001, IFC-PROJECTIONS-MATERIALIZATION-001]
 requirements_impacted:
@@ -71,11 +71,9 @@ target claims remain authoritative.
   source, local and Git-backed contexts, exact read-only/read-write mounts,
   host-scoped Git/SSH/GitHub auth and identity, Codex defaults, ordered
   `spacesuit_context.injection.files`/`AGENTS.md` integration, selected skills,
-  and opaque secrets. Each injected context source receives its own
-  cryptographically random, atomically collision-verified workspace name;
-  the effective `AGENTS.md` references those names in configured order while
-  preserving authored content. Docker realization remains literal-argv,
-  ownership-checked, access-exact, and target-claim exact.
+  and opaque secrets. The owner-approved Codex home amendment uses the
+  existing file publisher and accepted G1 prerequisites. Context is visible
+  in the initial prompt alongside personal and repository guidance.
 - Complete WP-005's remote-acquisition matrix with real authenticated HTTPS
   and SSH clones, required SSH host-key verification, selected read-only key or
   agent use, and configured submodule/LFS behavior. Credentials and SSH state
@@ -130,11 +128,8 @@ No deferred behavior is represented as implemented or silently approximated.
 7. Read-write host mounts are explicit path-scoped expanded authority. No
    undeclared path, parent, sibling, or host checkout is exposed, and no
    read-only or containment claim is made for the granted path.
-8. Context injection reserves each generated target against both the complete
-   workspace namespace and the Git index before publication. Generated files
-   and the effective `AGENTS.md` remain invisible to normal Git operations;
-   reconnect is idempotent, and refresh or cleanup removes only
-   ownership-proven material while restoring the prior Git-index treatment.
+8. Context injection composes trusted inputs in the environment's Codex
+   home and leaves repository guides and Git operations independent.
 9. Managed commit attribution is not an ordinary user projection and never
    enters `~/.codex/config.toml`. Its fixed handler may deny only statically
    visible direct Git commit trailers; native backend attribution and all

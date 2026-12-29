@@ -389,12 +389,11 @@ impl RuntimeProvider for DockerFoundationProvider {
     ) -> Result<Vec<spacesuit_core::projections::ProjectionFileRecord>, ProviderFailure> {
         DockerFoundationProvider::reconcile_projection_files(self, resources, previous, files)
     }
-    fn publish_context_injection(
+    fn retire_workspace_context(
         &mut self,
         resources: &DockerResourceSet,
-        files: Vec<spacesuit_core::projections::ContextInjectionFile>,
     ) -> Result<(), ProviderFailure> {
-        DockerFoundationProvider::publish_context_injection(self, resources, files).map(|_| ())
+        DockerFoundationProvider::retire_workspace_context(self, resources)
     }
     fn reconcile_codex_managed_requirements(
         &mut self,

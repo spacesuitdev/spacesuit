@@ -7,7 +7,7 @@ status: draft
 module: configuration-policy
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-10-09'
+updated: '2026-12-28'
 level: acceptance
 verifies: [FR-CONFIGURATION-POLICY-001-CONFIG, FR-CONFIGURATION-POLICY-002-PLAN, FR-CONFIGURATION-POLICY-003-CAPABILITY, FR-CONFIGURATION-POLICY-004-TARGETS, FR-CONFIGURATION-POLICY-005-CHANGE, FR-CONFIGURATION-POLICY-006-AUTHORITY, NFR-PLATFORM-OPS-002]
 spec_refs: [SPEC-CONFIGURATION-POLICY-001-PLAN]
@@ -100,8 +100,8 @@ automated_by: []
     replacement, and repository-selected host path/auth/command/refresh
     authority. Compile zero, one, and several ordered
     `spacesuit_context.injection.files` values and verify exact source order,
-    no authored target/precedence, and a typed owner for later collision-safe
-    projection. Compile Codex auto-update/statusline plus Slack statusline
+    no authored target/precedence and exclusive Codex home instruction
+    claims. Compile Codex auto-update/statusline plus Slack statusline
     override and verify their exact client scopes.
 15. Compile configured-manager and command-secret declarations. Resolve a
     command only through an owner-local registration into typed argv, preview

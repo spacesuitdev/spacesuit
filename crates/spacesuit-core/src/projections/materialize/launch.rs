@@ -7,7 +7,6 @@ use crate::projections::{AuthenticationSnapshot, PreparedManagedCodexRequirement
 pub struct LaunchInputs {
     pub previous: Vec<ProjectionFileRecord>,
     pub files: Vec<ProjectionFile>,
-    pub context: Vec<ContextInjectionFile>,
     pub requirements: Option<PreparedManagedCodexRequirements>,
     pub authentication: Option<AuthenticationSnapshot>,
     pub authentication_source_changed: bool,
@@ -19,9 +18,7 @@ type ExecuteBatch<'a> = dyn FnMut(usize, Vec<String>, Option<SecretBytes>) -> Re
 /// The caller checks current admission and confirms there is no managed process.
 /// Only managed requirements use normal-mode sudo; all other work stays unprivileged.
 pub fn publish_launch_inputs(
-    ownership: &OwnershipProof,
     runtime_user: &Id,
-    workspace_id: &Id,
     inputs: LaunchInputs,
     execute: &mut ExecuteBatch<'_>,
 ) -> Result<Vec<ProjectionFileRecord>, ProviderFailure> {
@@ -37,6 +34,7 @@ pub fn publish_launch_inputs(
             false,
         )?;
     }
+    batch.push(workspace_cleanup(), true)?;
     prepare_files(inputs.files, |publication| {
         batch.push(publication.command, false)
     })?;
@@ -49,8 +47,6 @@ pub fn publish_launch_inputs(
             false,
         )?;
     }
-    let (context, pending) = prepare_context(inputs.context)?;
-    batch.push(context, true)?;
     let mut requirements = requirements::prepare(inputs.requirements)?;
     requirements
         .arguments
@@ -83,13 +79,10 @@ pub fn publish_launch_inputs(
     )?;
     use zeroize::Zeroize;
     result.stderr.zeroize();
-    if result.exit_code != Some(0) {
+    if result.exit_code != Some(0) || !result.stdout.is_empty() {
         result.stdout.zeroize();
         return Err(uncertain());
     }
-    let outcome = finish_context(ownership, workspace_id, pending, &result.stdout);
-    result.stdout.zeroize();
-    outcome?;
     Ok(current)
 }
 
