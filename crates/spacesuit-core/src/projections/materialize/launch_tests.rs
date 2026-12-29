@@ -361,7 +361,16 @@ printf 'environment-first\n\nenvironment-updated' > ~/.codex/AGENTS.md"#,
 #[ignore = "requires explicit Docker context and the updated Spacesuit base image"]
 fn retained_workspace_cleanup_preserves_authored_guides() {
     let fixture = Fixture::new();
-    let cleanup = || retire_workspace_context(&mut |_, argv, input| Ok(fixture.exec(&argv, input)));
+    let reconcile = |files| {
+        reconcile_files(
+            &ownership(),
+            "developer",
+            &[],
+            files,
+            &mut |_, argv, input| Ok(fixture.exec(&argv, input)),
+        )
+    };
+    let cleanup = || reconcile(Vec::new());
     fixture.shell(r#"cd /workspace
 git switch -qc fixture
 echo original > AGENTS.md
@@ -389,7 +398,28 @@ echo changed > "$(echo guide-*.md)""#);
         r#"cd /workspace
 test "$(cat guide-*.md)" = changed
 grep -q '^@guide-' AGENTS.md
-echo captured > "$(echo guide-*.md)""#,
+echo captured > "$(echo guide-*.md)"
+mkdir -p ~/.codex
+echo local > ~/.codex/AGENTS.override.md"#,
+    );
+    let mut guide = file(0, b"project guidance".to_vec());
+    guide.projection_id = Id::new(crate::projections::CODEX_CONTEXT).unwrap();
+    guide.target_path = "/home/developer/.codex/AGENTS.md".to_owned();
+    guide.permissions = 0o600;
+    assert!(reconcile(vec![guide]).is_err());
+    fixture.shell(
+        r#"cd /workspace
+test "$(cat ~/.codex/AGENTS.override.md)" = local
+test ! -e ~/.codex/AGENTS.md
+rm ~/.codex/AGENTS.override.md
+grep -q '^@guide-' AGENTS.md
+touch .git/index.lock"#,
+    );
+    assert!(cleanup().is_err());
+    fixture.shell(
+        r#"cd /workspace
+grep -q '^@guide-' AGENTS.md
+rm .git/index.lock"#,
     );
     cleanup().unwrap();
     cleanup().unwrap();

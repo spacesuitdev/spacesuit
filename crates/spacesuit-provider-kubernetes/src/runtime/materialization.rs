@@ -274,15 +274,6 @@ impl KubernetesRuntimeProvider {
         .map(|_| ())
     }
 
-    pub fn retire_workspace_context(
-        &self,
-        resources: &KubernetesResourceSet,
-    ) -> Result<(), ProviderFailure> {
-        materialize::retire_workspace_context(&mut |gate, argv, input| {
-            self.materialization_command(resources, gate, argv, input)
-        })
-    }
-
     pub fn authentication_matches(
         &self,
         resources: &KubernetesResourceSet,

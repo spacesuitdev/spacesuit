@@ -2776,9 +2776,6 @@ impl DockerFoundationProvider {
         prior: &[ProjectionFileRecord],
         files: Vec<ProjectionFile>,
     ) -> Result<Vec<ProjectionFileRecord>, ProviderFailure> {
-        if prior.is_empty() && files.is_empty() {
-            return Ok(Vec::new());
-        }
         materialize::reconcile_files(
             &recorded.container_ownership,
             recorded.runtime_user.as_str(),
@@ -2818,15 +2815,6 @@ impl DockerFoundationProvider {
             file,
             &mut |gate, argv, input| self.projection_command(recorded, gate, argv, input),
         )
-    }
-
-    pub fn retire_workspace_context(
-        &mut self,
-        recorded: &DockerResourceSet,
-    ) -> Result<(), ProviderFailure> {
-        materialize::retire_workspace_context(&mut |gate, argv, input| {
-            self.projection_command(recorded, gate, argv, input)
-        })
     }
 
     fn projection_command(

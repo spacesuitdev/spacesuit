@@ -75,6 +75,9 @@ automated_by:
    removal, and preservation of unowned or drifted destinations. Commit edits
    and merge both a newly tracked guide and a subsequent upstream change.
    Check cleanup of owned workspace injection and native skill discovery.
+   On reconnect, reject a conflicting home guide before changing workspace
+   state. Retry cleanup of a locally edited guide after Git releases its
+   index lock and verify the authored bytes and tracking state.
 8. Resolve one-time and refreshable command-secret sources only after the
    owner locally previews the complete non-secret command/execution policy and
    accepts the exact command digest and plan. Verify direct typed argv,

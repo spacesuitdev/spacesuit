@@ -265,6 +265,9 @@ pub fn reconcile_files(
             return Err(provider_contract());
         }
     }
+    // As in batched launches, preflight all destinations before changing
+    // retained workspace state, even when removing the last project source.
+    retire_workspace_context(execute)?;
     let published = !files.is_empty();
     publish_files(ownership, files, execute)?;
     if !removed.is_empty() {
@@ -424,7 +427,7 @@ fn workspace_cleanup() -> PublicationCommand {
     }
 }
 
-pub fn retire_workspace_context(execute: &mut Execute<'_>) -> Result<(), ProviderFailure> {
+fn retire_workspace_context(execute: &mut Execute<'_>) -> Result<(), ProviderFailure> {
     let command = workspace_cleanup();
     let result = execute(WorkloadGate::Projections, command.arguments, command.input)?;
     if result.exit_code != Some(0) || !result.stdout.is_empty() {
@@ -834,7 +837,7 @@ mod tests {
     #[test]
     fn reconciliation_checks_prior_content_before_writing_and_removes_it_last() {
         let previous = ProjectionFileRecord::from(&file(0, vec![1]));
-        for failure_at in [None, Some(0), Some(1), Some(2)] {
+        for failure_at in [None, Some(0), Some(1), Some(2), Some(3)] {
             let mut calls = Vec::new();
             let observed = reconcile_files(
                 &ownership(),
@@ -843,14 +846,18 @@ mod tests {
                 vec![file(1, vec![2])],
                 &mut |gate, argv, input| {
                     let index = calls.len();
-                    calls.push((gate, argv[3].clone(), input.is_some()));
+                    calls.push(gate);
+                    if index == 1 {
+                        assert_eq!(argv[0], CONTEXT_INJECTOR_PATH);
+                        assert!(input.is_some());
+                    }
                     if failure_at == Some(index) {
-                        if index == 1 {
+                        if matches!(index, 1 | 2) {
                             return Ok(result(None, b""));
                         }
                         return Err(provider_contract());
                     }
-                    if index != 1 {
+                    if matches!(index, 0 | 3) {
                         assert_eq!(argv[4], "yes");
                         assert_eq!(argv[5], if index == 0 { "no" } else { "yes" });
                         assert_eq!(gate, WorkloadGate::AttachOrExec);
@@ -864,7 +871,7 @@ mod tests {
                         observed.unwrap(),
                         [ProjectionFileRecord::from(&file(1, vec![2]))]
                     );
-                    assert_eq!(calls.len(), 3);
+                    assert_eq!(calls.len(), 4);
                 }
                 Some(index) => {
                     assert_eq!(calls.len(), index + 1);
@@ -915,7 +922,7 @@ mod tests {
                     Ok(result(Some(0), b""))
                 },
             );
-            assert_eq!(calls, if refuse { 1 } else { 2 });
+            assert_eq!(calls, if refuse { 1 } else { 3 });
             if refuse {
                 assert!(!observed.unwrap_err().may_have_mutated);
             } else {

@@ -94,28 +94,33 @@ fn run() -> io::Result<()> {
     let current = read_bounded_or_empty(&agents, MAX_AGENTS_BYTES)?;
     let prefix = reference_prefix(&state.files);
     let tracked = git_path_is_tracked(&workspace, "AGENTS.md")?;
-    if let Some(authored) = current.strip_prefix(prefix.as_slice()) {
-        if !tracked && !state.agents_existed && authored.is_empty() {
-            fs::remove_file(&agents)?;
-        } else {
-            write_atomic(&agents, authored, state.agents_mode, &state.nonce)?;
-        }
-    } else if git_hash_bytes(&workspace, &current)? != state.authored_hash {
+    let authored = current.strip_prefix(prefix.as_slice());
+    if authored.is_none() {
         // A merge may have installed the newly tracked guide over the
         // ignored view. Only accept that replacement when it matches Git.
-        if !tracked
-            || git_hash_bytes(&workspace, &current)?
-                != parse_git_hash(&git(&workspace, &["rev-parse", ":AGENTS.md"], None)?)?
+        let hash = git_hash_bytes(&workspace, &current)?;
+        if hash != state.authored_hash
+            && (!tracked
+                || hash != parse_git_hash(&git(&workspace, &["rev-parse", ":AGENTS.md"], None)?)?)
         {
             return Err(invalid());
         }
     }
+    // Restore the index first. A busy index must leave the prefix intact
+    // so we can still recognize and preserve edits when cleanup retries.
     if tracked && state.agents_tracked && !state.agents_skip_before {
         git(
             &workspace,
             &["update-index", "--no-skip-worktree", "--", "AGENTS.md"],
             None,
         )?;
+    }
+    if let Some(authored) = authored {
+        if !tracked && !state.agents_existed && authored.is_empty() {
+            fs::remove_file(&agents)?;
+        } else {
+            write_atomic(&agents, authored, state.agents_mode, &state.nonce)?;
+        }
     }
     write_atomic(&exclude_path, &restored, 0o600, &state.nonce)?;
     for file in &state.files {

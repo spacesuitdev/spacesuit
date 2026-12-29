@@ -386,10 +386,6 @@ pub trait RuntimeProvider: Send {
             may_have_mutated: false,
         })
     }
-    fn retire_workspace_context(
-        &mut self,
-        resources: &Self::ResourceSet,
-    ) -> Result<(), super::ProviderFailure>;
     fn reconcile_codex_managed_requirements(
         &mut self,
         resources: &Self::ResourceSet,
@@ -1194,7 +1190,6 @@ pub fn materialize_projections<P: RuntimeProvider + ?Sized>(
     files: Vec<crate::projections::ProjectionFile>,
     requirements: Option<crate::projections::PreparedManagedCodexRequirements>,
 ) -> Result<Vec<crate::projections::ProjectionFileRecord>, super::ProviderFailure> {
-    provider.retire_workspace_context(resources)?;
     let files = provider.reconcile_projection_files(resources, previous, files)?;
     provider.reconcile_codex_managed_requirements(resources, requirements)?;
     Ok(files)

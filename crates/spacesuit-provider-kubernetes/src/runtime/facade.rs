@@ -192,12 +192,6 @@ impl RuntimeProvider for KubernetesRuntimeProvider {
     ) -> Result<Vec<ProjectionFileRecord>, ProviderFailure> {
         KubernetesRuntimeProvider::reconcile_projection_files(self, resources, previous, files)
     }
-    fn retire_workspace_context(
-        &mut self,
-        resources: &KubernetesResourceSet,
-    ) -> Result<(), ProviderFailure> {
-        KubernetesRuntimeProvider::retire_workspace_context(self, resources)
-    }
     fn reconcile_codex_managed_requirements(
         &mut self,
         resources: &KubernetesResourceSet,

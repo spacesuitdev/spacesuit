@@ -11025,12 +11025,6 @@ mod tests {
             assert!(previous.is_empty() && files.is_empty());
             Ok(Vec::new())
         }
-        fn retire_workspace_context(
-            &mut self,
-            _: &DockerResourceSet,
-        ) -> Result<(), ProviderFailure> {
-            Ok(())
-        }
         fn reconcile_codex_managed_requirements(
             &mut self,
             _: &DockerResourceSet,

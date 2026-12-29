@@ -389,12 +389,6 @@ impl RuntimeProvider for DockerFoundationProvider {
     ) -> Result<Vec<spacesuit_core::projections::ProjectionFileRecord>, ProviderFailure> {
         DockerFoundationProvider::reconcile_projection_files(self, resources, previous, files)
     }
-    fn retire_workspace_context(
-        &mut self,
-        resources: &DockerResourceSet,
-    ) -> Result<(), ProviderFailure> {
-        DockerFoundationProvider::retire_workspace_context(self, resources)
-    }
     fn reconcile_codex_managed_requirements(
         &mut self,
         resources: &DockerResourceSet,
