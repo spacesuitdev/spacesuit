@@ -19,13 +19,11 @@ or network access. Those are separate project settings.
 
 ## Personal Codex instructions
 
-`agents.codex.personal_instructions` defaults to true. At local launch/reconnect,
-Spacesuit privately copies only `AGENTS.md` and `AGENTS.override.md` from local
-`CODEX_HOME` (otherwise native `~/.codex`) into the environment's Codex home.
-Missing files are skipped. Codex retains override and repository precedence.
-Edits/deletion apply to new sessions after reconnect, including remote environments.
-Set false to skip source access and remove unchanged managed copies. Conflicting
-or modified destinations are preserved and reported; files use mode `0600`.
+`agents.codex.personal_instructions` defaults to true. At launch or reconnect,
+Spacesuit reads personal guidance from the requesting user's local
+`CODEX_HOME` (normally `~/.codex`). It checks only `AGENTS.override.md` and
+`AGENTS.md`. Without project injection, it copies the available files verbatim.
+Set this option to false to skip personal files while keeping project context.
 
 ## Project instructions
 
@@ -42,9 +40,21 @@ spacesuit_context:
       - .devcontainer/SPACESUIT_PROJECT.md
 ```
 
-List each source once, in the order it should be injected. Spacesuit assigns
-collision-safe environment targets and `AGENTS.md` references; projects do not
-configure target names or numeric precedence for these files.
+List each file once. Spacesuit writes the full text to `$CODEX_HOME/AGENTS.md`
+inside the environment. Personal guidance comes first when enabled. A nonblank
+personal `AGENTS.override.md` takes precedence over the personal `AGENTS.md`.
+The listed files follow in order, separated by blank lines. Codex reads this
+guide at startup and discovers repository instructions separately. You can
+edit, commit, and merge the repository's `AGENTS.md` normally.
+
+Reconnect and start a new Codex session to pick up changes. Spacesuit keeps
+its copies private (mode `0600`). It reports conflicts and preserves files it
+doesn't own or that have been edited inside the environment.
+
+When upgrading an existing project, refresh its registration locally to
+capture the guide. Use an updated base image for retained workspaces. Spacesuit
+removes verified references and restores Git tracking while keeping authored
+text. If ownership is unclear, cleanup stops for review.
 
 ## Skills
 

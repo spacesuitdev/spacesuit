@@ -938,7 +938,6 @@ fn launch_environment<P: RuntimeProvider + ?Sized>(
                 &resources,
                 &inputs.previous,
                 inputs.files,
-                inputs.context,
                 inputs.requirements,
             )
             .map_err(|failure| at_step("materialize-project-inputs", effect_failure(failure)))?;
@@ -11025,14 +11024,6 @@ mod tests {
         {
             assert!(previous.is_empty() && files.is_empty());
             Ok(Vec::new())
-        }
-        fn publish_context_injection(
-            &mut self,
-            _: &DockerResourceSet,
-            files: Vec<spacesuit_core::projections::ContextInjectionFile>,
-        ) -> Result<(), ProviderFailure> {
-            assert!(files.is_empty());
-            Ok(())
         }
         fn reconcile_codex_managed_requirements(
             &mut self,

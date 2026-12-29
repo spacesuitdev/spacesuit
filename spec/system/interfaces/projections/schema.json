@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:spacesuit:interface:projections-materialization:5.1.0",
+  "$id": "urn:spacesuit:interface:projections-materialization:6.0.0",
   "title": "Spacesuit projection and secret materialization bundle",
   "oneOf": [
     { "$ref": "#/$defs/ProjectionPlan" },

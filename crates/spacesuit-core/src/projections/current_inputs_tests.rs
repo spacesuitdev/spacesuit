@@ -314,6 +314,30 @@ fn github_connector_default_refreshes_saved_inputs_once() {
 }
 
 #[test]
+fn codex_guide_refresh_detects_project_edits_and_skips_disabled_sources() {
+    let root = source_directory();
+    let source = root.path().join("instructions.md");
+    fs::write(&source, "initial").unwrap();
+    let mut value = project_value();
+    value["spacesuit_context"] = json!({"injection": {"files": ["instructions.md"]}});
+    let configuration = document(&value);
+    let selected = prepared(&configuration, root.path(), &mut NoManager);
+    let matches = || {
+        let current =
+            capture_current_projection_inputs(&configuration, root.path(), &mut NoManager)?;
+        compare_prepared_projection_inputs(&configuration, &selected, None, &current)
+    };
+    assert!(matches().unwrap());
+    fs::write(&source, "changed").unwrap();
+    assert!(!matches().unwrap());
+    fs::remove_file(&source).unwrap();
+    assert!(matches().is_err());
+    value["spacesuit_context"]["injection"]["enabled"] = json!(false);
+    let disabled = prepared(&document(&value), root.path(), &mut NoManager);
+    assert!(!disabled.files.iter().any(|f| f.is_codex_instruction()));
+}
+
+#[test]
 fn skill_content_changes_nonsecret_fingerprint_with_unchanged_configuration() {
     let directory = source_directory();
     let skills = directory.path().join("skills");

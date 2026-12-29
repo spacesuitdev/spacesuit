@@ -69,9 +69,9 @@ use spacesuit_core::{
         StderrObserver, SupervisedTermination, SupervisionLimits, supervise_child,
     },
     projections::{
-        AuthenticationMaterialization, AuthenticationSnapshot, ContextInjectionFile,
-        MaterializationReceipt, PreparedManagedCodexRequirements, ProjectionEnvironment,
-        ProjectionFile, ProjectionMount, SecretBytes, SourceVersion,
+        AuthenticationMaterialization, AuthenticationSnapshot, MaterializationReceipt,
+        PreparedManagedCodexRequirements, ProjectionEnvironment, ProjectionFile, ProjectionMount,
+        SecretBytes, SourceVersion,
         materialize::{self, safe_absolute_container_path},
     },
     workspace::{
@@ -2776,9 +2776,6 @@ impl DockerFoundationProvider {
         prior: &[ProjectionFileRecord],
         files: Vec<ProjectionFile>,
     ) -> Result<Vec<ProjectionFileRecord>, ProviderFailure> {
-        if prior.is_empty() && files.is_empty() {
-            return Ok(Vec::new());
-        }
         materialize::reconcile_files(
             &recorded.container_ownership,
             recorded.runtime_user.as_str(),
@@ -2816,19 +2813,6 @@ impl DockerFoundationProvider {
         materialize::publish_file(
             &recorded.container_ownership,
             file,
-            &mut |gate, argv, input| self.projection_command(recorded, gate, argv, input),
-        )
-    }
-
-    pub fn publish_context_injection(
-        &mut self,
-        recorded: &DockerResourceSet,
-        files: Vec<ContextInjectionFile>,
-    ) -> Result<Vec<MaterializationReceipt>, ProviderFailure> {
-        materialize::publish_context(
-            &recorded.container_ownership,
-            &recorded.workspace_id,
-            files,
             &mut |gate, argv, input| self.projection_command(recorded, gate, argv, input),
         )
     }

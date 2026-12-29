@@ -8,7 +8,10 @@ pub mod materialize;
 mod prepare;
 mod source;
 
-/// Exact optional personal instruction copies; upstream Codex owns precedence.
+const CODEX_CONTEXT: &str = "codex-context";
+const MAX_CONTEXT_INJECTION_FILES: usize = 64;
+
+/// Both names must be protected, since an override shadows the regular file.
 pub const PERSONAL_CODEX_INSTRUCTION_FILES: [(&str, &str); 2] = [
     ("codex-personal-agents", "AGENTS.md"),
     ("codex-personal-override", "AGENTS.override.md"),

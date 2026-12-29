@@ -1,6 +1,6 @@
 use super::super::tests::{file, ownership, result};
 use super::*;
-use crate::projections::SourceVersion;
+
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -10,7 +10,6 @@ fn inputs(auth: &[u8], changed: bool) -> LaunchInputs {
     LaunchInputs {
         previous: Vec::new(),
         files: Vec::new(),
-        context: Vec::new(),
         requirements: None,
         authentication: Some(
             AuthenticationSnapshot::new(
@@ -32,9 +31,7 @@ fn launch_batch_keeps_credentials_private_and_unknown_completion_partial() {
     let mut calls = 0;
     let error =
         publish_launch_inputs(
-            &ownership(),
             &Id::new("developer").unwrap(),
-            &Id::new("workspace-1").unwrap(),
             inputs(b"synthetic-private-authentication", true),
             &mut |command_budgets, argv, input| {
                 calls += 1;
@@ -140,9 +137,7 @@ impl Fixture {
     fn publish(&self, inputs: LaunchInputs) -> Result<Vec<ProjectionFileRecord>, ProviderFailure> {
         let mut calls = 0;
         let outcome = publish_launch_inputs(
-            &ownership(),
             &Id::new("developer").unwrap(),
-            &Id::new("workspace-1").unwrap(),
             inputs,
             &mut |_, argv, input| {
                 calls += 1;
@@ -180,26 +175,18 @@ fn launch_batch_preserves_credentials_and_rejects_unsafe_publication() {
     let fixture = Fixture::new();
     let mut initial = inputs(b"host-original", true);
     initial.files = vec![file(0, b"owned-file".to_vec())];
-    initial.context = vec![ContextInjectionFile {
-        projection_id: Id::new("context-1").unwrap(),
-        source_identity: Digest::of_text("context-source"),
-        preferred_name: "GUIDE.md".into(),
-        source_version: SourceVersion::random().unwrap(),
-        integrity_digest: Digest::of_bytes(b"context-guidance"),
-        content: SecretBytes::new(b"context-guidance".to_vec()).unwrap(),
-    }];
     let managed = PreparedManagedCodexRequirements {
         integrity_digest: Digest::of_bytes(b"features.hooks = true\n"),
         content: SecretBytes::new(b"features.hooks = true\n".to_vec()).unwrap(),
     };
     initial.requirements = Some(managed.clone());
     let records = fixture.publish(initial).unwrap();
-    fixture.shell("test \"$(cat /workspace/input-0)\" = owned-file; test \"$(stat -c %u:%a /workspace/input-0)\" = 1000:640; test \"$(cat /home/developer/.codex/auth.json)\" = host-original; test \"$(stat -c %u:%a /home/developer/.codex/auth.json)\" = 1000:600; test \"$(stat -c %u:%a /etc/codex/requirements.toml)\" = 0:444; test \"$(cat /workspace/GUIDE-*.md)\" = context-guidance");
+    fixture.shell("test \"$(cat /workspace/input-0)\" = owned-file; test \"$(stat -c %u:%a /workspace/input-0)\" = 1000:640; test \"$(cat /home/developer/.codex/auth.json)\" = host-original; test \"$(stat -c %u:%a /home/developer/.codex/auth.json)\" = 1000:600; test \"$(stat -c %u:%a /etc/codex/requirements.toml)\" = 0:444");
     fixture.shell("printf environment-renewed > /home/developer/.codex/auth.json");
     let mut retained = inputs(b"host-original", false);
     retained.previous = records;
     fixture.publish(retained).unwrap();
-    fixture.shell("test \"$(cat /home/developer/.codex/auth.json)\" = environment-renewed; test ! -e /workspace/input-0; test ! -e /etc/codex/requirements.toml; test \"$(find /workspace -maxdepth 1 -name 'GUIDE-*.md' | wc -l)\" -eq 0");
+    fixture.shell("test \"$(cat /home/developer/.codex/auth.json)\" = environment-renewed; test ! -e /workspace/input-0; test ! -e /etc/codex/requirements.toml");
     fixture.publish(inputs(b"host-updated", true)).unwrap();
     fixture.shell("test \"$(cat /home/developer/.codex/auth.json)\" = host-updated");
 
@@ -227,4 +214,230 @@ fn launch_batch_preserves_credentials_and_rejects_unsafe_publication() {
     foreign.requirements = Some(managed);
     assert!(fixture.publish(foreign).unwrap_err().may_have_mutated);
     fixture.shell("test \"$(cat /etc/codex/requirements.toml)\" = foreign-requirements; test \"$(cat /home/developer/.codex/auth.json)\" = host-updated; test \"$(find /tmp -maxdepth 1 -name 'spacesuit-launch-*' -o -name 'spacesuit-auth-*' | wc -l)\" -eq 0");
+}
+
+/// TC-ACC-PROJECTIONS-001: actual prompt contents and ordinary Git behavior.
+#[test]
+#[ignore = "requires explicit Docker context and a Codex-equipped Spacesuit base image"]
+fn codex_home_context_is_visible_before_tools_and_independent_of_git() {
+    use crate::configuration::{ConfigurationDocument, compile_test_plan_with_claims};
+    use crate::host_control::test_support::TestDirectory;
+    use crate::projections::{
+        compile_projection_manifest, prepare_projection_set, projection_target_claims,
+    };
+    let root = TestDirectory::new_in(&std::env::current_dir().unwrap().join("target"));
+    let config = ConfigurationDocument::from_yaml_bytes(
+        br#"
+schema_version: '1'
+project: {name: context-test}
+workspace: {mode: local-only}
+agents: {codex: {personal_instructions: false}}
+spacesuit_context:
+  injection:
+    files: [one.md, two.md]
+"#,
+    )
+    .unwrap();
+    let plan = compile_test_plan_with_claims(&config, &projection_target_claims(&config).unwrap());
+    std::fs::write(root.path().join("one.md"), "environment-first").unwrap();
+    std::fs::write(root.path().join("two.md"), "environment-second").unwrap();
+    let capture = || {
+        prepare_projection_set(
+            compile_projection_manifest(&config, &plan).unwrap(),
+            root.path(),
+        )
+        .unwrap()
+        .files
+    };
+    let fixture = Fixture::new();
+    fixture.shell(
+        r#"cd /workspace
+git switch -qc fixture
+echo base > base
+git add base && git commit -qm base
+git switch -qc incoming
+echo repository-guide > AGENTS.md
+git add AGENTS.md && git commit -qm guide
+git switch -q fixture
+cp .git/info/exclude /tmp/exclude-before"#,
+    );
+    let publish = || {
+        let mut initial = inputs(b"synthetic", true);
+        initial.authentication = None;
+        initial.files = capture();
+        fixture.publish(initial)
+    };
+    fixture.shell("mkdir -p ~/.codex; echo local > ~/.codex/AGENTS.override.md");
+    assert!(publish().is_err());
+    fixture.shell(
+        r#"test "$(cat ~/.codex/AGENTS.override.md)" = local
+test ! -e ~/.codex/AGENTS.md
+rm ~/.codex/AGENTS.override.md"#,
+    );
+    let records = publish().unwrap();
+    fixture.shell(
+        r#"cd /workspace
+test ! -e AGENTS.md
+test -z "$(git status --porcelain)"
+git merge --quiet incoming
+test "$(git ls-files -v AGENTS.md)" = "H AGENTS.md"
+test "$(stat -c %a "$HOME/.codex/AGENTS.md")" = 600"#,
+    );
+    let prompt = || {
+        let result = fixture.exec(
+            &strings([
+                "/bin/sh",
+                "-ec",
+                "cd /workspace && codex debug prompt-input",
+            ]),
+            None,
+        );
+        assert_eq!(result.exit_code, Some(0));
+        let input: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        input
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["content"].as_array())
+            .flatten()
+            .filter_map(|part| part["text"].as_str())
+            .find(|text| text.starts_with("# AGENTS.md instructions"))
+            .unwrap()
+            .to_owned()
+    };
+    let initial = prompt();
+    assert!(initial.contains("environment-first\n\nenvironment-second"));
+    assert!(initial.find("environment-first").unwrap() < initial.find("repository-guide").unwrap());
+    fixture.shell(
+        r#"cd /workspace
+git switch -q incoming
+echo new-repository-guide >AGENTS.md
+git commit -qam update
+git switch -q fixture
+echo independent > base
+git commit -qam independent"#,
+    );
+    std::fs::write(root.path().join("two.md"), "environment-updated").unwrap();
+    let reconcile = |previous: &[ProjectionFileRecord], files| {
+        reconcile_files(
+            &ownership(),
+            "developer",
+            previous,
+            files,
+            &mut |_, argv, input| Ok(fixture.exec(&argv, input)),
+        )
+    };
+    let refreshed = reconcile(&records, capture()).unwrap();
+    fixture.shell(
+        r#"cd /workspace
+git merge --quiet --no-edit incoming
+echo authored-edit >> AGENTS.md
+test "$(git status --porcelain)" = " M AGENTS.md"
+git commit -qam edited
+git show HEAD:AGENTS.md | grep -q authored-edit
+cmp /tmp/exclude-before .git/info/exclude"#,
+    );
+    let updated = prompt();
+    assert_eq!(updated.matches("environment-first").count(), 1);
+    assert!(updated.contains("environment-updated"));
+    assert!(!updated.contains("environment-second"));
+    assert!(updated.contains("new-repository-guide"));
+    assert!(updated.contains("authored-edit"));
+    fixture.shell("echo local > ~/.codex/AGENTS.md");
+    assert!(reconcile(&refreshed, capture()).is_err());
+    assert!(reconcile(&refreshed, vec![]).is_err());
+    fixture.shell(
+        r#"test "$(cat ~/.codex/AGENTS.md)" = local
+printf 'environment-first\n\nenvironment-updated' > ~/.codex/AGENTS.md"#,
+    );
+    reconcile(&refreshed, vec![]).unwrap();
+    fixture.shell(
+        r#"test ! -e ~/.codex/AGENTS.md; cd /workspace; test -z "$(git status --porcelain)""#,
+    );
+}
+
+/// TC-ACC-PROJECTIONS-001: exercise the on-volume migration format with Git.
+#[test]
+#[ignore = "requires explicit Docker context and the updated Spacesuit base image"]
+fn retained_workspace_cleanup_preserves_authored_guides() {
+    let fixture = Fixture::new();
+    let reconcile = |files| {
+        reconcile_files(
+            &ownership(),
+            "developer",
+            &[],
+            files,
+            &mut |_, argv, input| Ok(fixture.exec(&argv, input)),
+        )
+    };
+    let cleanup = || reconcile(Vec::new());
+    fixture.shell(r#"cd /workspace
+git switch -qc fixture
+echo original > AGENTS.md
+git add AGENTS.md
+git commit -qm original
+cp .git/info/exclude /tmp/original
+cat >/tmp/owned <<'EOF'
+cd /workspace
+nonce=0123456789abcdef0123456789abcdef
+target=guide-$nonce.md
+echo captured > "$target"
+{
+    printf 'version\t1\nnonce\t%s\n' "$nonce"
+    printf 'agents\t%s\t%s\t0\t644\t%s\treserved\n' "$1" "$1" "$2"
+    printf 'file\t0\t%s%s\t%s\t%s\towned\n' "$nonce" "$nonce" "$target" "$(git hash-object "$target")"
+} > .git/info/spacesuit-context.state
+printf '# spacesuit-context:%s:begin\n/AGENTS.md\n/%s\n# spacesuit-context:%s:end\n' "$nonce" "$target" "$nonce" >> .git/info/exclude
+EOF
+sh -e /tmp/owned 1 "$(git hash-object AGENTS.md)"
+git update-index --skip-worktree AGENTS.md
+printf '@%s\n\noriginal\nedited\n' guide-*.md > AGENTS.md
+echo changed > "$(echo guide-*.md)""#);
+    assert!(cleanup().is_err());
+    fixture.shell(
+        r#"cd /workspace
+test "$(cat guide-*.md)" = changed
+grep -q '^@guide-' AGENTS.md
+echo captured > "$(echo guide-*.md)"
+mkdir -p ~/.codex
+echo local > ~/.codex/AGENTS.override.md"#,
+    );
+    let mut guide = file(0, b"project guidance".to_vec());
+    guide.projection_id = Id::new(crate::projections::CODEX_CONTEXT).unwrap();
+    guide.target_path = "/home/developer/.codex/AGENTS.md".to_owned();
+    guide.permissions = 0o600;
+    assert!(reconcile(vec![guide]).is_err());
+    fixture.shell(
+        r#"cd /workspace
+test "$(cat ~/.codex/AGENTS.override.md)" = local
+test ! -e ~/.codex/AGENTS.md
+rm ~/.codex/AGENTS.override.md
+grep -q '^@guide-' AGENTS.md
+touch .git/index.lock"#,
+    );
+    assert!(cleanup().is_err());
+    fixture.shell(
+        r#"cd /workspace
+grep -q '^@guide-' AGENTS.md
+rm .git/index.lock"#,
+    );
+    cleanup().unwrap();
+    cleanup().unwrap();
+    fixture.shell(
+        r#"cd /workspace
+test "$(git status --porcelain)" = ' M AGENTS.md'
+printf 'original\nedited\n' | cmp - AGENTS.md
+cmp /tmp/original .git/info/exclude
+git commit -qam edited
+# Model a newly tracked guide replacing the ignored view during a merge.
+sh -e /tmp/owned 0 "$(git hash-object --stdin </dev/null)""#,
+    );
+    cleanup().unwrap();
+    fixture.shell(
+        r#"cd /workspace
+test ! -e .git/info/spacesuit-context.state
+cmp /tmp/original .git/info/exclude
+test -z "$(git status --porcelain)"
+test "$(git ls-files -v AGENTS.md)" = 'H AGENTS.md'"#,
+    );
 }

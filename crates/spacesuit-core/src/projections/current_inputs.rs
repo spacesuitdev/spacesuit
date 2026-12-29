@@ -27,22 +27,10 @@ use crate::configuration::{
     rename_all_fields = "camelCase"
 )]
 enum ProjectionInputTarget {
-    File {
-        path: String,
-    },
-    Environment {
-        name: String,
-    },
-    Forwarded {
-        consumer: String,
-    },
-    Context {
-        source_identity: Digest,
-        name: String,
-    },
-    Authentication {
-        path: String,
-    },
+    File { path: String },
+    Environment { name: String },
+    Forwarded { consumer: String },
+    Authentication { path: String },
 }
 
 enum PrivateInputValue<'a> {
@@ -75,7 +63,6 @@ struct Selection {
     files: BTreeMap<String, Visibility>,
     environment: BTreeMap<String, Visibility>,
     forwarded: BTreeSet<String>,
-    context: BTreeSet<String>,
     mounts: BTreeSet<String>,
     sources: Vec<Value>,
 }
@@ -130,7 +117,6 @@ impl Selection {
             files: BTreeMap::new(),
             environment: BTreeMap::new(),
             forwarded: BTreeSet::new(),
-            context: BTreeSet::new(),
             mounts: BTreeSet::new(),
             sources: Vec::new(),
         };
@@ -234,13 +220,13 @@ impl Selection {
                         .sources
                         .push(json!({"target": target, "source": source}));
                 }
-                ProjectionDeclaration::PersonalCodexInstructions => {
+                ProjectionDeclaration::CodexInstructions { .. } => {
                     for (id, _) in super::PERSONAL_CODEX_INSTRUCTION_FILES {
                         selection.files.insert(id.to_owned(), Visibility::Nonsecret);
                     }
-                }
-                ProjectionDeclaration::SpacesuitContext(value) => {
-                    selection.context.insert(text(value, "id")?.to_owned());
+                    selection
+                        .files
+                        .insert(super::CODEX_CONTEXT.to_owned(), Visibility::Nonsecret);
                 }
                 ProjectionDeclaration::Mount { value, .. } => {
                     selection.mounts.insert(text(value, "id")?.to_owned());
@@ -373,19 +359,6 @@ fn classify(
                 json!({}),
                 Visibility::Private,
                 PrivateInputValue::Secret(&secret.value),
-            )?;
-        }
-    }
-    for file in &prepared.context_injection {
-        if selection.context.contains(file.projection_id.as_str()) {
-            capture.bytes(
-                ProjectionInputTarget::Context {
-                    source_identity: file.source_identity.clone(),
-                    name: file.preferred_name.clone(),
-                },
-                json!({}),
-                Visibility::Nonsecret,
-                PrivateInputValue::Secret(&file.content),
             )?;
         }
     }

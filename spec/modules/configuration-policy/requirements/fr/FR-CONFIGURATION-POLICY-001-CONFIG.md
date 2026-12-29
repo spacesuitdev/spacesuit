@@ -9,7 +9,7 @@ owners: ['@emyhrer']
 priority: must
 risk: high
 created: '2026-07-20'
-updated: '2026-12-14'
+updated: '2026-12-28'
 derived_from: [HLR-PLATFORM-001, HLR-PLATFORM-003]
 depends_on: []
 applies_nfr: [NFR-PLATFORM-OPS-002, NFR-PLATFORM-SEC-001]
@@ -223,7 +223,7 @@ And an unknown field or storage value is rejected before provider mutation
   presentation.
 - `spacesuit_context.injection.files` is an optional ordered list of unique
   project-relative regular files. It has no target or precedence fields; later
-  projection assigns a collision-safe randomized target per source.
+  projection reserves the environment Codex home instruction targets.
 - Default network mode is `default-allow`; `default-deny` retains the configured
   model and Radio routes in addition to explicit routes.
 - Host-engine and GPU access are independent settings nested beneath

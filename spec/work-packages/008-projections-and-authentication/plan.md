@@ -5,7 +5,7 @@ title: Projection and authentication materialization
 status: review
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-08-28'
+updated: '2026-12-28'
 spec_ref: spec/work-packages/008-projections-and-authentication/spec.md
 requirements_impacted:
 - FR-PROJECTIONS-001-INPUTS
@@ -47,15 +47,9 @@ rollout_strategy: staged
    those selected inputs to complete authenticated HTTPS/SSH workspace
    acquisition with required host-key verification and configured
    submodule/LFS behavior. Materialize Codex configuration defaults, ordered
-   `spacesuit_context.injection.files`, and injected skills. For every context
-   source, independently generate a cryptographically random suffixed target,
-   verify it against the full workspace namespace and Git index, reserve it
-   atomically, and place one exact `@`-prefixed filename line in configured order
-   at the beginning of the effective root `AGENTS.md`. Preserve authored
-   content, keep the generated view clean to ordinary Git operations, reuse it
-   idempotently for the workspace lifetime, and clean only ownership-proven
-   targets while restoring prior index treatment. Return the truthful prior-
-   or-none decision on unavailable refresh input.
+   `spacesuit_context.injection.files`, and injected skills. Compose the
+   effective personal and project text on capture. Reconcile the private
+   Codex home guide, preserving unowned destinations and repository guidance.
 6. Separately render optional custom commit attribution into a redacted
    managed-requirements intent. Reconcile the fixed root-owned requirements
    path before Codex starts, using exclusive ownership, digest drift checks,
@@ -78,14 +72,13 @@ rollout_strategy: staged
   the owned staging target.
 - The Windows Docker smoke uses generated canary bytes, proves exact copied,
   generated, environment, read-only/read-write, auth, configuration,
-  multi-file instruction ordering and collision-safe names, and skill effects;
+  multi-file instruction ordering and repository independence, and skill effects;
   read-only rejects reverse writes while the
   explicitly writable mount permits them; secret targets are `0600`; refresh
   is atomic; and exact resources are cleaned. The focused source
   test proves missing-source prior retention and zero provider work. Context
-  cases cover filesystem entries (including links), Git-index-only entries,
-  reconnect, reset, source-set changes, and cleanup without duplicate
-  references or dirty Git state.
+  cases cover personal precedence, initial prompt contents, reconnect,
+  cleanup, repository edits and upstream merges.
 - Attribution tests cover absent behavior, exact and mismatching visible
   trailers, Unicode and quoting, unrelated Git/shell commands, native-default
   coexistence, requirements collision/drift/link/update/cleanup, and a live

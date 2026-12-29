@@ -1,5 +1,7 @@
+//! Retire verified workspace injection on retained volumes. New projects
+//! publish their complete guide through the ordinary Codex home file path.
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     env, fs,
     fs::{File, OpenOptions},
     io::{self, Read, Write},
@@ -8,24 +10,12 @@ use std::{
     process::{Command, Stdio},
 };
 
-const MAGIC: &[u8; 8] = b"SPCTX01\0";
 const MAX_FILES: usize = 64;
-const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 const MAX_AGENTS_BYTES: usize = 4 * 1024 * 1024;
 const STATE_NAME: &str = "spacesuit-context.state";
 const LOCK_NAME: &str = "spacesuit-context.lock";
 
-struct InputFile {
-    key: String,
-    preferred_name: String,
-    content: Vec<u8>,
-}
-
-#[derive(Clone)]
 struct StateFile {
-    order: usize,
-    key: String,
     target: String,
     content_hash: String,
 }
@@ -53,7 +43,7 @@ impl Drop for LockGuard {
 
 fn main() {
     if run().is_err() {
-        eprintln!("spacesuit context injection failed");
+        eprintln!("spacesuit workspace context cleanup failed");
         std::process::exit(74);
     }
 }
@@ -65,202 +55,81 @@ fn run() -> io::Result<()> {
         .ok_or_else(invalid)?;
     let workspace = fs::canonicalize(workspace)?;
     require_directory(&workspace)?;
-    let git_dir = discover_git_dir(&workspace)?;
-    let info = git_dir.join("info");
-    if info.exists() {
-        require_directory(&info)?;
-    } else {
-        fs::create_dir(&info)?;
-        fs::set_permissions(&info, fs::Permissions::from_mode(0o700))?;
-    }
-    let _lock = acquire_lock(&info)?;
-    let input = read_input(io::stdin().lock())?;
-    apply(&workspace, &info, input)
-}
-
-fn apply(workspace: &Path, info: &Path, input: Vec<InputFile>) -> io::Result<()> {
-    let state_path = info.join(STATE_NAME);
-    let old_state = if state_path.exists() {
-        require_regular(&state_path)?;
-        Some(parse_state(&fs::read_to_string(&state_path)?)?)
-    } else {
-        None
-    };
-    if input.is_empty() && old_state.is_none() {
-        return Ok(());
-    }
-    let agents_path = workspace.join("AGENTS.md");
-    reject_link(&agents_path)?;
-
-    let (mut authored, agents_existed, agents_tracked, agents_skip_before, agents_mode, nonce) =
-        if let Some(state) = old_state.as_ref() {
-            validate_old_targets(workspace, state)?;
-            let current = read_bounded_or_empty(&agents_path, MAX_AGENTS_BYTES)?;
-            let prefix = reference_prefix(&state.files);
-            let authored = if current.starts_with(&prefix) {
-                current[prefix.len()..].to_vec()
-            } else if git_hash_bytes(workspace, &current)? == state.authored_hash {
-                current
-            } else {
-                return Err(invalid());
-            };
-            (
-                authored,
-                state.agents_existed,
-                state.agents_tracked,
-                state.agents_skip_before,
-                state.agents_mode,
-                state.nonce.clone(),
-            )
-        } else {
-            let existed = agents_path.exists();
-            let authored = read_bounded_or_empty(&agents_path, MAX_AGENTS_BYTES)?;
-            let tracked = git_path_is_tracked(workspace, "AGENTS.md")?;
-            let skip = tracked && git_path_is_skip_worktree(workspace, "AGENTS.md")?;
-            let mode = if existed {
-                fs::symlink_metadata(&agents_path)?.permissions().mode() & 0o777
-            } else {
-                0o644
-            };
-            (authored, existed, tracked, skip, mode, random_hex(16)?)
-        };
-
-    let mut keys = BTreeSet::new();
-    if input.iter().any(|file| !keys.insert(file.key.clone())) {
+    // Match the empty request understood by retained base images.
+    let mut input = Vec::new();
+    io::stdin().take(13).read_to_end(&mut input)?;
+    if input != b"SPCTX01\0\0\0\0\0" {
         return Err(invalid());
     }
-
-    let old_by_key = old_state
-        .as_ref()
-        .map(|state| {
-            state
-                .files
-                .iter()
-                .map(|file| (file.key.clone(), file.clone()))
-                .collect::<BTreeMap<_, _>>()
-        })
-        .unwrap_or_default();
-    let stage = create_stage(info)?;
-    let mut reserved = Vec::new();
-    let result = (|| {
-        let mut files = Vec::with_capacity(input.len());
-        for (order, selected) in input.iter().enumerate() {
-            let target = if let Some(existing) = old_by_key.get(&selected.key) {
-                existing.target.clone()
-            } else {
-                let target = reserve_target(workspace, &selected.preferred_name)?;
-                reserved.push(target.clone());
-                target
-            };
-            let staged = stage.join(order.to_string());
-            write_new_file(&staged, &selected.content, 0o600)?;
-            files.push(StateFile {
-                order,
-                key: selected.key.clone(),
-                target,
-                content_hash: git_hash_bytes(workspace, &selected.content)?,
-            });
-        }
-
-        let authored_hash = git_hash_bytes(workspace, &authored)?;
-        let new_state = State {
-            nonce: nonce.clone(),
-            agents_existed,
-            agents_tracked,
-            agents_skip_before,
-            agents_mode,
-            authored_hash,
-            files,
-        };
-        let exclude_path = info.join("exclude");
-        reject_link(&exclude_path)?;
-        let current_exclude = read_bounded_or_empty(&exclude_path, 1024 * 1024)?;
-        let without_old_block = match old_state.as_ref() {
-            Some(state) => remove_exclude_block(&current_exclude, &state.nonce)?,
-            None => current_exclude,
-        };
-        let new_exclude = if new_state.files.is_empty() {
-            without_old_block
+    let info = workspace.join(".git/info");
+    let state_path = info.join(STATE_NAME);
+    if !state_path.try_exists().or_else(|error| {
+        // A linked worktree uses a .git file and cannot hold this state.
+        if error.kind() == io::ErrorKind::NotADirectory {
+            Ok(false)
         } else {
-            append_exclude_block(without_old_block, &new_state)
-        };
-
-        for file in &new_state.files {
-            let staged = stage.join(file.order.to_string());
-            let target = workspace.join(&file.target);
-            reject_link(&target)?;
-            fs::rename(staged, target)?;
+            Err(error)
         }
+    })? {
+        return Ok(());
+    }
+    require_directory(&workspace.join(".git"))?;
+    require_directory(&info)?;
+    discover_git_dir(&workspace)?;
+    let _lock = acquire_lock(&info)?;
+    let state_bytes = read_bounded_or_empty(&state_path, 64 * 1024)?;
+    let state = parse_state(std::str::from_utf8(&state_bytes).map_err(|_| invalid())?)?;
+    validate_old_targets(&workspace, &state)?;
 
-        let new_prefix = reference_prefix(&new_state.files);
-        let mut effective_agents = Vec::with_capacity(new_prefix.len() + authored.len());
-        effective_agents.extend_from_slice(&new_prefix);
-        effective_agents.append(&mut authored);
-        if new_state.files.is_empty() && !agents_existed && effective_agents.is_empty() {
-            if agents_path.exists() {
-                require_regular(&agents_path)?;
-                fs::remove_file(&agents_path)?;
-            }
-        } else {
-            write_atomic(&agents_path, &effective_agents, agents_mode, &nonce)?;
-        }
-        write_atomic(&exclude_path, &new_exclude, 0o600, &nonce)?;
+    // Only remove the exact block. Keep authored edits following our prefix,
+    // including a draft added when there was no repository guide.
+    let exclude_path = info.join("exclude");
+    let exclude = read_bounded_or_empty(&exclude_path, 1024 * 1024)?;
+    let block = exclude_block(&state);
+    let start = find_once(&exclude, &block)?;
+    let mut restored = exclude;
+    restored.drain(start..start + block.len());
 
-        if agents_tracked && !agents_skip_before && !new_state.files.is_empty() {
-            git_update_skip(workspace, true)?;
-        }
-
-        if let Some(state) = old_state.as_ref() {
-            let retained = new_state
-                .files
-                .iter()
-                .map(|file| file.target.as_str())
-                .collect::<BTreeSet<_>>();
-            for file in &state.files {
-                if !retained.contains(file.target.as_str()) {
-                    remove_owned_target(workspace, file)?;
-                }
-            }
-        }
-
-        if new_state.files.is_empty() {
-            if agents_tracked && !agents_skip_before {
-                git_update_skip(workspace, false)?;
-            }
-            if state_path.exists() {
-                require_regular(&state_path)?;
-                fs::remove_file(&state_path)?;
-            }
-        } else {
-            write_atomic(
-                &state_path,
-                serialize_state(&new_state).as_bytes(),
-                0o600,
-                &nonce,
-            )?;
-            for file in &new_state.files {
-                println!("{}\t{}\t{}", file.key, file.target, file.content_hash);
-            }
-        }
-        Ok(())
-    })();
-
-    if result.is_err() {
-        for target in reserved {
-            let path = workspace.join(target);
-            if path.exists()
-                && require_regular(&path).is_ok()
-                && fs::metadata(&path).is_ok_and(|m| m.len() == 0)
-            {
-                let _ = fs::remove_file(path);
-            }
+    let agents = workspace.join("AGENTS.md");
+    let current = read_bounded_or_empty(&agents, MAX_AGENTS_BYTES)?;
+    let prefix = reference_prefix(&state.files);
+    let tracked = git_path_is_tracked(&workspace, "AGENTS.md")?;
+    let authored = current.strip_prefix(prefix.as_slice());
+    if authored.is_none() {
+        // A merge may have installed the newly tracked guide over the
+        // ignored view. Only accept that replacement when it matches Git.
+        let hash = git_hash_bytes(&workspace, &current)?;
+        if hash != state.authored_hash
+            && (!tracked
+                || hash != parse_git_hash(&git(&workspace, &["rev-parse", ":AGENTS.md"], None)?)?)
+        {
+            return Err(invalid());
         }
     }
-    let _ = fs::remove_dir_all(stage);
-    result
+    // Restore the index first. A busy index must leave the prefix intact
+    // so we can still recognize and preserve edits when cleanup retries.
+    if tracked && state.agents_tracked && !state.agents_skip_before {
+        git(
+            &workspace,
+            &["update-index", "--no-skip-worktree", "--", "AGENTS.md"],
+            None,
+        )?;
+    }
+    if let Some(authored) = authored {
+        if !tracked && !state.agents_existed && authored.is_empty() {
+            fs::remove_file(&agents)?;
+        } else {
+            write_atomic(&agents, authored, state.agents_mode, &state.nonce)?;
+        }
+    }
+    write_atomic(&exclude_path, &restored, 0o600, &state.nonce)?;
+    for file in &state.files {
+        remove_owned_target(&workspace, file)?;
+    }
+    fs::remove_file(state_path)
 }
 
-fn discover_git_dir(workspace: &Path) -> io::Result<PathBuf> {
+fn discover_git_dir(workspace: &Path) -> io::Result<()> {
     let output = git(workspace, &["rev-parse", "--absolute-git-dir"], None)?;
     let text = std::str::from_utf8(&output).map_err(|_| invalid())?.trim();
     let discovered = fs::canonicalize(text)?;
@@ -268,8 +137,7 @@ fn discover_git_dir(workspace: &Path) -> io::Result<PathBuf> {
     if discovered != expected {
         return Err(invalid());
     }
-    require_directory(&discovered)?;
-    Ok(discovered)
+    require_directory(&discovered)
 }
 
 fn acquire_lock(info: &Path) -> io::Result<LockGuard> {
@@ -295,60 +163,6 @@ fn acquire_lock(info: &Path) -> io::Result<LockGuard> {
         }
     }
     Err(io::Error::new(io::ErrorKind::WouldBlock, "busy"))
-}
-
-fn read_input(mut reader: impl Read) -> io::Result<Vec<InputFile>> {
-    let mut magic = [0_u8; 8];
-    reader.read_exact(&mut magic)?;
-    if &magic != MAGIC {
-        return Err(invalid());
-    }
-    let count = read_u32(&mut reader)? as usize;
-    if count > MAX_FILES {
-        return Err(invalid());
-    }
-    let mut total = 0_usize;
-    let mut files = Vec::with_capacity(count);
-    for _ in 0..count {
-        let key = read_text(&mut reader, 64)?;
-        let preferred_name = read_text(&mut reader, 128)?;
-        let length = read_u32(&mut reader)? as usize;
-        if length > MAX_FILE_BYTES || total.saturating_add(length) > MAX_TOTAL_BYTES {
-            return Err(invalid());
-        }
-        let mut content = vec![0_u8; length];
-        reader.read_exact(&mut content)?;
-        total += length;
-        if !valid_hex(&key, 64) || !safe_component(&preferred_name) {
-            return Err(invalid());
-        }
-        files.push(InputFile {
-            key,
-            preferred_name,
-            content,
-        });
-    }
-    let mut trailing = [0_u8; 1];
-    if reader.read(&mut trailing)? != 0 {
-        return Err(invalid());
-    }
-    Ok(files)
-}
-
-fn read_u32(reader: &mut impl Read) -> io::Result<u32> {
-    let mut bytes = [0_u8; 4];
-    reader.read_exact(&mut bytes)?;
-    Ok(u32::from_be_bytes(bytes))
-}
-
-fn read_text(reader: &mut impl Read, maximum: usize) -> io::Result<String> {
-    let length = read_u32(reader)? as usize;
-    if length == 0 || length > maximum {
-        return Err(invalid());
-    }
-    let mut bytes = vec![0_u8; length];
-    reader.read_exact(&mut bytes)?;
-    String::from_utf8(bytes).map_err(|_| invalid())
 }
 
 fn parse_state(text: &str) -> io::Result<State> {
@@ -382,15 +196,13 @@ fn parse_state(text: &str) -> io::Result<State> {
         let order = fields[1].parse::<usize>().map_err(|_| invalid())?;
         if order != files.len()
             || !valid_hex(fields[2], 64)
-            || !safe_component(fields[3])
+            || !managed_name(fields[3])
             || !valid_git_hash(fields[4])
             || fields[5] != "owned"
         {
             return Err(invalid());
         }
         files.push(StateFile {
-            order,
-            key: fields[2].to_owned(),
             target: fields[3].to_owned(),
             content_hash: fields[4].to_owned(),
         });
@@ -407,25 +219,6 @@ fn parse_state(text: &str) -> io::Result<State> {
         authored_hash,
         files,
     })
-}
-
-fn serialize_state(state: &State) -> String {
-    let mut text = format!(
-        "version\t1\nnonce\t{}\nagents\t{}\t{}\t{}\t{:o}\t{}\treserved\n",
-        state.nonce,
-        u8::from(state.agents_existed),
-        u8::from(state.agents_tracked),
-        u8::from(state.agents_skip_before),
-        state.agents_mode,
-        state.authored_hash,
-    );
-    for file in &state.files {
-        text.push_str(&format!(
-            "file\t{}\t{}\t{}\t{}\towned\n",
-            file.order, file.key, file.target, file.content_hash
-        ));
-    }
-    text
 }
 
 fn validate_old_targets(workspace: &Path, state: &State) -> io::Result<()> {
@@ -445,46 +238,7 @@ fn validate_old_targets(workspace: &Path, state: &State) -> io::Result<()> {
     Ok(())
 }
 
-fn reserve_target(workspace: &Path, preferred_name: &str) -> io::Result<String> {
-    let (stem, extension) = split_name(preferred_name);
-    for _ in 0..128 {
-        let suffix = random_hex(16)?;
-        let candidate = if extension.is_empty() {
-            format!("{stem}-{suffix}")
-        } else {
-            format!("{stem}-{suffix}.{extension}")
-        };
-        if candidate.len() > 240 || git_path_is_tracked(workspace, &candidate)? {
-            continue;
-        }
-        let path = workspace.join(&candidate);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
-            Ok(file) => {
-                file.sync_all()?;
-                return Ok(candidate);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "collision"))
-}
-
-fn split_name(name: &str) -> (&str, &str) {
-    name.rsplit_once('.')
-        .filter(|(stem, extension)| !stem.is_empty() && !extension.is_empty())
-        .unwrap_or((name, ""))
-}
-
 fn reference_prefix(files: &[StateFile]) -> Vec<u8> {
-    if files.is_empty() {
-        return Vec::new();
-    }
     let mut prefix = Vec::new();
     for file in files {
         prefix.extend_from_slice(b"@");
@@ -495,10 +249,8 @@ fn reference_prefix(files: &[StateFile]) -> Vec<u8> {
     prefix
 }
 
-fn append_exclude_block(mut existing: Vec<u8>, state: &State) -> Vec<u8> {
-    if !existing.is_empty() && !existing.ends_with(b"\n") {
-        existing.push(b'\n');
-    }
+fn exclude_block(state: &State) -> Vec<u8> {
+    let mut existing = Vec::new();
     existing.extend_from_slice(format!("# spacesuit-context:{}:begin\n", state.nonce).as_bytes());
     existing.extend_from_slice(b"/AGENTS.md\n");
     for file in &state.files {
@@ -506,18 +258,6 @@ fn append_exclude_block(mut existing: Vec<u8>, state: &State) -> Vec<u8> {
     }
     existing.extend_from_slice(format!("# spacesuit-context:{}:end\n", state.nonce).as_bytes());
     existing
-}
-
-fn remove_exclude_block(existing: &[u8], nonce: &str) -> io::Result<Vec<u8>> {
-    let begin = format!("# spacesuit-context:{nonce}:begin\n").into_bytes();
-    let end = format!("# spacesuit-context:{nonce}:end\n").into_bytes();
-    let start = find_once(existing, &begin)?;
-    let end_relative = find_once(&existing[start + begin.len()..], &end)?;
-    let finish = start + begin.len() + end_relative + end.len();
-    let mut output = Vec::with_capacity(existing.len() - (finish - start));
-    output.extend_from_slice(&existing[..start]);
-    output.extend_from_slice(&existing[finish..]);
-    Ok(output)
 }
 
 fn find_once(haystack: &[u8], needle: &[u8]) -> io::Result<usize> {
@@ -556,25 +296,6 @@ fn git_path_is_tracked(workspace: &Path, path: &str) -> io::Result<bool> {
         Some(1) => Ok(false),
         _ => Err(invalid()),
     }
-}
-
-fn git_path_is_skip_worktree(workspace: &Path, path: &str) -> io::Result<bool> {
-    let output = git(workspace, &["ls-files", "-v", "--", path], None)?;
-    Ok(output.starts_with(b"S "))
-}
-
-fn git_update_skip(workspace: &Path, skip: bool) -> io::Result<()> {
-    let option = if skip {
-        "--skip-worktree"
-    } else {
-        "--no-skip-worktree"
-    };
-    let _ = git(
-        workspace,
-        &["update-index", option, "--", "AGENTS.md"],
-        None,
-    )?;
-    Ok(())
 }
 
 fn git_hash_bytes(workspace: &Path, bytes: &[u8]) -> io::Result<String> {
@@ -621,21 +342,6 @@ fn git(workspace: &Path, arguments: &[&str], input: Option<&[u8]>) -> io::Result
     } else {
         Err(invalid())
     }
-}
-
-fn create_stage(info: &Path) -> io::Result<PathBuf> {
-    for _ in 0..32 {
-        let stage = info.join(format!(".spacesuit-context-stage-{}", random_hex(8)?));
-        match fs::create_dir(&stage) {
-            Ok(()) => {
-                fs::set_permissions(&stage, fs::Permissions::from_mode(0o700))?;
-                return Ok(stage);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "collision"))
 }
 
 fn write_atomic(path: &Path, bytes: &[u8], mode: u32, nonce: &str) -> io::Result<()> {
@@ -722,11 +428,14 @@ fn random_hex(bytes: usize) -> io::Result<String> {
     Ok(text)
 }
 
-fn safe_component(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 240
-        && value != "."
-        && value != ".."
+fn managed_name(value: &str) -> bool {
+    // The suffix was inserted before the last extension, which may itself
+    // contain a hyphen. No part of an arbitrary path may be selected.
+    let stem = value.rsplit_once('.').map_or(value, |(stem, _)| stem);
+    [stem, value].iter().any(|name| {
+        name.rsplit_once('-')
+            .is_some_and(|(base, suffix)| !base.is_empty() && valid_hex(suffix, 32))
+    }) && value.len() <= 240
         && !value.starts_with('.')
         && value
             .bytes()

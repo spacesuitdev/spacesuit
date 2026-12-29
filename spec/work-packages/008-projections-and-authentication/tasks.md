@@ -5,7 +5,7 @@ title: Projection and authentication materialization
 status: review
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-08-28'
+updated: '2026-12-28'
 plan_ref: spec/work-packages/008-projections-and-authentication/plan.md
 ---
 
@@ -53,14 +53,9 @@ plan_ref: spec/work-packages/008-projections-and-authentication/plan.md
 - Complete real authenticated HTTPS/SSH workspace acquisition using only the
   selected host-scoped credentials, key/agent, and required known-host state;
   prove configured submodule/LFS behavior and fail closed without those inputs.
-- Materialize the ordered `spacesuit_context.injection.files` list. Give each
-  source an independently random suffixed name, verify the candidate against
-  the complete workspace namespace and Git index, and reserve it atomically.
-  Compose one exact `@`-prefixed filename line per source in configured order at
-  the beginning of the effective root `AGENTS.md`, preserving authored content.
-  Keep generated files and the effective `AGENTS.md` invisible to normal Git
-  operations, make reconnect/reset repair idempotent, and remove only
-  ownership-proven material while restoring prior Git-index treatment.
+- Compose ordered project context with effective personal guidance in
+  `$CODEX_HOME/AGENTS.md`. Check the native prompt, target ownership,
+  refresh and removal, and ordinary Git edits, commits and merges.
 - Render optional `codex.commitAttribution` separately from user Codex TOML,
   then reconcile the fixed managed requirements path as root before Codex
   starts. Use the image-owned fixed helper, preserve unrelated hooks, reject

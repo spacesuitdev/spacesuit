@@ -20,6 +20,9 @@ use spacesuit_core::{
 use crate::{ContainerImage, DockerTarget};
 
 const CONTRACT_LABEL: &str = "io.github.littleware.spacesuit.contract";
+// Compose images built before the Spacesuit repository move carry the same
+// v1 contract under the original key. Only local project reuse accepts it.
+const ORIGINAL_V1_LABEL: &str = "io.github.emyhrer.spacesuit.contract";
 const CONTRACT_VERSION: &str = "1";
 const MAXIMUM_OUTPUT_BYTES: u64 = 1024 * 1024;
 const DOCKER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -207,7 +210,7 @@ impl DockerImageResolver {
             ));
         }
         let inspection = parse_single_inspection(&output.stdout)?;
-        validated_image(&inspection, None, platform)
+        validated_image(&inspection, None, platform, false)
     }
 
     /// Inspect a local-only image reference without pulling it. This is the
@@ -229,7 +232,13 @@ impl DockerImageResolver {
             return Ok(None);
         }
         let inspection = parse_single_inspection(&output.stdout)?;
-        validated_image(&inspection, None, platform).map(Some)
+        validated_image(
+            &inspection,
+            None,
+            platform,
+            reference.starts_with("spacesuit-project:"),
+        )
+        .map(Some)
     }
 
     fn inspect(
@@ -387,7 +396,12 @@ impl DockerComposeProjectImageBuilder {
                 "the built project image is unavailable",
             ));
         }
-        validated_image(&parse_single_inspection(&inspected.stdout)?, None, platform)
+        validated_image(
+            &parse_single_inspection(&inspected.stdout)?,
+            None,
+            platform,
+            false,
+        )
     }
 
     #[cfg(test)]
@@ -600,6 +614,7 @@ fn validated_image(
     inspection: &DockerImageInspection,
     expected_image_id: Option<&str>,
     platform: Platform,
+    retained_compose: bool,
 ) -> Result<ContainerImage, EnvironmentError> {
     let expected_architecture = match platform {
         Platform::LinuxAmd64 => "amd64",
@@ -609,7 +624,16 @@ fn validated_image(
         && inspection.operating_system == "linux"
         && inspection.architecture == expected_architecture
         && inspection.config.labels.as_ref().is_some_and(|labels| {
-            labels.get(CONTRACT_LABEL).map(String::as_str) == Some(CONTRACT_VERSION)
+            match labels.get(CONTRACT_LABEL) {
+                Some(version) => version == CONTRACT_VERSION,
+                None => {
+                    retained_compose
+                        && CONTRACT_VERSION == "1"
+                        && labels
+                            .get(ORIGINAL_V1_LABEL)
+                            .is_some_and(|version| version == "1")
+                }
+            }
         });
     if !matches {
         return Err(build_error(
@@ -836,6 +860,54 @@ mod tests {
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 3);
         assert!(calls[1].windows(2).any(|pair| pair == ["image", "pull"]));
+    }
+
+    #[test]
+    fn retained_compose_image_can_refresh_its_guide_across_the_namespace_change() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let previous = super::ORIGINAL_V1_LABEL;
+        for (labels, accepted) in [
+            (json!({previous: "1"}), true),
+            (json!({previous: "2"}), false),
+            (json!({previous: "1", CONTRACT_LABEL: "2"}), false),
+            (json!({}), false),
+        ] {
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let runner = FakeRunner {
+                outputs: VecDeque::from([output(0, image_inspection(&id, labels))]),
+                calls: Arc::clone(&calls),
+            };
+            let image = DockerImageResolver::with_runner(target(), Box::new(runner))
+                .resolve_local("spacesuit-project:example-project", Platform::LinuxAmd64);
+            if accepted {
+                assert_eq!(image.unwrap().unwrap().as_str(), id);
+            } else {
+                assert!(image.is_err());
+            }
+            assert_eq!(calls.lock().unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn project_reuse_preserves_platform_and_registry_contract_checks() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let previous = super::ORIGINAL_V1_LABEL;
+        let image = image_inspection(&id, json!({previous: "1"}));
+        let runner = FakeRunner {
+            outputs: VecDeque::from([output(0, image.clone()), output(0, image)]),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        };
+        let mut resolver = DockerImageResolver::with_runner(target(), Box::new(runner));
+        assert!(
+            resolver
+                .resolve_local("spacesuit-project:example-project", Platform::LinuxArm64)
+                .is_err()
+        );
+        assert!(
+            resolver
+                .resolve("ghcr.io/example/spacesuit:latest", Platform::LinuxAmd64)
+                .is_err()
+        );
     }
 
     #[test]

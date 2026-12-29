@@ -127,8 +127,7 @@ pub(crate) enum ProjectionDeclaration {
     SshContext { value: Value, host: String },
     Secret(Value),
     CodexConfiguration(Value),
-    PersonalCodexInstructions,
-    SpacesuitContext(Value),
+    CodexInstructions { personal: bool, sources: Vec<Value> },
 }
 
 /// Spacesuit-owned intent for the optional root-managed Codex requirements
@@ -343,9 +342,8 @@ pub struct ProjectionFile {
     pub(crate) content: SecretBytes,
 }
 
-/// One trusted project context payload whose collision-safe workspace target
-/// is selected only after the managed workspace exists. Callers provide a
-/// source identity and safe name hint, never a target path.
+/// Source records retained in previously applied workspace snapshots. New
+/// captures contain only the composed Codex home file in the file manifest.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContextInjectionFile {
@@ -360,43 +358,13 @@ pub struct ContextInjectionFile {
 
 impl ContextInjectionFile {
     #[must_use]
-    pub fn projection_id(&self) -> &Id {
-        &self.projection_id
-    }
-
-    #[must_use]
     pub fn source_identity(&self) -> &Digest {
         &self.source_identity
     }
 
     #[must_use]
-    pub fn preferred_name(&self) -> &str {
-        &self.preferred_name
-    }
-
-    #[must_use]
     pub fn integrity_digest(&self) -> &Digest {
         &self.integrity_digest
-    }
-
-    #[must_use]
-    pub fn content_len(&self) -> usize {
-        self.content.len()
-    }
-
-    pub fn try_clone_content(&self) -> Result<SecretBytes, ProjectionError> {
-        self.content.try_clone()
-    }
-
-    pub fn into_parts(self) -> (Id, Digest, String, SourceVersion, Digest, SecretBytes) {
-        (
-            self.projection_id,
-            self.source_identity,
-            self.preferred_name,
-            self.source_version,
-            self.integrity_digest,
-            self.content,
-        )
     }
 }
 
@@ -415,6 +383,13 @@ impl fmt::Debug for ContextInjectionFile {
 }
 
 impl ProjectionFile {
+    pub(super) fn is_codex_instruction(&self) -> bool {
+        self.projection_id.as_str() == super::CODEX_CONTEXT
+            || super::PERSONAL_CODEX_INSTRUCTION_FILES
+                .iter()
+                .any(|(id, _)| *id == self.projection_id.as_str())
+    }
+
     #[must_use]
     pub fn projection_id(&self) -> &Id {
         &self.projection_id
@@ -555,6 +530,9 @@ pub struct PreparedProjectionSet {
     pub mounts: Vec<ProjectionMount>,
     pub environment: Vec<ProjectionEnvironment>,
     pub files: Vec<ProjectionFile>,
+    // Read applied snapshots across upgrades without claiming a home file
+    // the earlier controller never published.
+    #[serde(default)]
     pub context_injection: Vec<ContextInjectionFile>,
     pub forwarded_secrets: Vec<ForwardedSecret>,
     #[serde(skip)]

@@ -7,12 +7,14 @@ status: draft
 module: environment
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-08-28'
+updated: '2026-12-28'
 level: acceptance
 verifies: [FR-ENVIRONMENT-001-IMAGES, FR-ENVIRONMENT-002-TOOLS, FR-ENVIRONMENT-003-RUNTIME, FR-ENVIRONMENT-004-BUILD, NFR-PLATFORM-PERF-002]
 spec_refs: [SPEC-ENVIRONMENT-001-DEFINITION]
 use_case_refs: [UC-HEADLESS-001, UC-KUBERNETES-001, UC-OPEN-001]
-automated_by: []
+automated_by:
+  - crates/spacesuit-provider-docker/src/environment_build.rs::tests::retained_compose_image_can_refresh_its_guide_across_the_namespace_change
+  - crates/spacesuit-provider-docker/src/environment_build.rs::tests::project_reuse_preserves_platform_and_registry_contract_checks
 ---
 
 # TC-ACC-ENVIRONMENT-001: Build and run a complete project environment
@@ -45,6 +47,10 @@ automated_by: []
    containers, workspaces, and durable state do not interfere.
 9. Launch a second named session of one project and prove it reuses the same
    project image without a second project build.
+10. Refresh instructions on an existing local Compose image with the original
+    Spacesuit v1 label. Verify the same image is reused. Reject mismatched
+    architecture, unsupported versions and a conflicting current label.
+    Check that registry resolution still requires the current key.
 
 ## Expected results
 

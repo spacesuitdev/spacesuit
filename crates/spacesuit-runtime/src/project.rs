@@ -176,6 +176,11 @@ impl PreparedProject {
             instance,
         )
         .map_err(|error| HostControlError::invalid(error.to_string()))?;
+        if !self.projections.context_injection.is_empty() {
+            return Err(HostControlError::invalid(
+                "project instructions require a fresh local capture; register the project again",
+            ));
+        }
         if prior.is_some_and(|prior| {
             prior.target_fingerprint() != target.fingerprint()
                 || prior.project_id().as_str() != self.configuration.project_id()
@@ -521,7 +526,6 @@ pub(crate) fn prepare_runtime_workspace<P: RuntimeProvider + ?Sized>(
             Some(spacesuit_core::projections::materialize::LaunchInputs {
                 previous: previous_files,
                 files: projections.files,
-                context: projections.context_injection,
                 requirements: projections.managed_codex_requirements,
                 authentication: None,
                 authentication_source_changed: false,
@@ -533,7 +537,6 @@ pub(crate) fn prepare_runtime_workspace<P: RuntimeProvider + ?Sized>(
         &resources,
         &previous_files,
         projections.files,
-        projections.context_injection,
         projections.managed_codex_requirements,
     )
     .map_err(|failure| at_step("materialize-project-inputs", effect_failure(failure)))?;

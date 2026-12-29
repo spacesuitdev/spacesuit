@@ -7,7 +7,7 @@ status: draft
 module: projections
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-11-19'
+updated: '2026-12-28'
 implements:
 - FR-PROJECTIONS-001-INPUTS
 - FR-PROJECTIONS-002-CONTEXT
@@ -138,19 +138,18 @@ against prior ownership or absence. Only new Codex sessions load refreshed files
    known_hosts are independently opt-in and always preserve host-key
    verification. GitHub CLI auth uses exactly one explicit provider-owned mode:
    opaque projection or an independent environment-local persistent login.
-   For `spacesuit_context.injection.files`, retain configured source order and
-   assign every source an independently generated cryptographically random
-   suffixed workspace name. Check each complete candidate against all
-   filesystem entries (including links and broken links) and Git-index entries
-   and reserve it atomically before publishing bytes. Reuse the accepted names
-   for the managed workspace lifetime. Prepend one exact
-   `@<generated-name>` line per source to the effective root `AGENTS.md` in
-   configured order, followed by one blank separator and the unchanged authored
-   content. Exact generated names and the effective instruction view remain
-   invisible to ordinary Git operations. Reconnect and reset repair the same
-   owned view idempotently; refresh, source removal, and cleanup remove only
-   ownership-proven generated targets, references, and exclude entries and
-   restore the authored file and its prior index treatment.
+   For nonempty enabled `spacesuit_context.injection.files`, capture at most
+   64 selected project files with the stable source reader. Assemble one
+   bounded file in a zeroizing buffer before transport. Select the first
+   nonblank personal file in Codex order (override, then regular) if enabled,
+   then append project contents in configuration order with blank separators.
+   Reject guides over the 8 MiB publication limit. Reserve both environment Codex
+   home names and publish only `AGENTS.md` at 0600 through the ordinary file
+   reconciler. Check both destinations before writing or removing an owned
+   override. The recorded file digest covers the composed bytes. Apply the
+   same snapshot on remote launches. Without injection use ordinary personal
+   copies. Never write a workspace guide or change Git flags for publication.
+   Retire existing managed workspace references only with ownership proof.
    Separately, a configured `codex.commitAttribution` value renders through the
    existing TOML encoder into `/etc/codex/requirements.toml`: one authoritative
    additional-developer instruction, `features.hooks = true`, and one

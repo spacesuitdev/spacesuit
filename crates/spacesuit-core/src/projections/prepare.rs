@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use super::{
-    AuthenticationWarning, BoundGitContext, ContextInjectionFile, ForwardedSecret,
-    PreparedGitContext, PreparedManagedCodexRequirements, PreparedProjectionSet,
-    ProjectionDescriptor, ProjectionEnvironment, ProjectionError, ProjectionFile,
-    ProjectionManifest, ProjectionMount, ProjectionTargetMechanism, SecretBytes, SourceVersion,
+    AuthenticationWarning, BoundGitContext, ForwardedSecret, PreparedGitContext,
+    PreparedManagedCodexRequirements, PreparedProjectionSet, ProjectionDescriptor,
+    ProjectionEnvironment, ProjectionError, ProjectionFile, ProjectionManifest, ProjectionMount,
+    ProjectionTargetMechanism, SecretBytes, SourceVersion,
     contract::{ManagedCodexRequirementsIntent, PreparedGitContextFile, ProjectionDeclaration},
     kubeconfig::{KUBECONFIG_PROJECTION_ID, transform as transform_kubeconfig},
     source::{read_stable, read_stable_allow_empty},
@@ -25,7 +25,6 @@ use crate::{
 const MAX_CONTEXT_FILES: usize = 10_000;
 const MAX_CONTEXT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ENVIRONMENT_BYTES: usize = 1024 * 1024;
-const MAX_CONTEXT_INJECTION_FILES: usize = 64;
 const CODEX_COMMIT_ATTRIBUTION_HOOK: &str =
     "/usr/local/bin/spacesuit-codex-commit-attribution-hook";
 
@@ -347,7 +346,6 @@ pub(super) fn prepare_selected_sources(
     let mut mounts = Vec::new();
     let mut environment = Vec::new();
     let mut files = Vec::new();
-    let mut context_injection = Vec::new();
     let mut forwarded_secrets = Vec::new();
     let mut substitution_values = BTreeMap::<String, Zeroizing<String>>::new();
 
@@ -442,26 +440,18 @@ pub(super) fn prepare_selected_sources(
             ProjectionDeclaration::CodexConfiguration(value) => {
                 prepare_codex_configuration(value, runtime_user, descriptors, &mut files)?
             }
-            ProjectionDeclaration::PersonalCodexInstructions => {
-                let codex_home = super::compile::official_codex_home()?;
-                for (id, filename) in super::PERSONAL_CODEX_INSTRUCTION_FILES {
-                    let content = match read_stable_allow_empty(&codex_home.join(filename)) {
-                        Ok(content) => content,
-                        Err(AuthenticationWarning::Missing) => continue,
-                        Err(warning) => return Err(map_source_warning(warning)),
-                    };
-                    push_file(
-                        id,
-                        descriptor_claim(descriptors, id, ProjectionTargetMechanism::Copy, 0)?,
-                        format!("/home/{runtime_user}/.codex/{filename}"),
-                        0o600,
-                        content,
-                        &mut files,
-                    )?;
-                }
-            }
-            ProjectionDeclaration::SpacesuitContext(value) => {
-                prepare_spacesuit_context(value, &project_root, &mut context_injection)?
+            ProjectionDeclaration::CodexInstructions { personal, sources } => {
+                let home = personal
+                    .then(super::compile::official_codex_home)
+                    .transpose()?;
+                prepare_codex_instructions(
+                    home.as_deref(),
+                    sources,
+                    &project_root,
+                    runtime_user,
+                    descriptors,
+                    &mut files,
+                )?;
             }
             ProjectionDeclaration::Environment(_)
             | ProjectionDeclaration::Context(_)
@@ -476,7 +466,7 @@ pub(super) fn prepare_selected_sources(
         mounts,
         environment,
         files,
-        context_injection,
+        context_injection: Vec::new(),
         forwarded_secrets,
         authentication: None,
         managed_codex_requirements: None,
@@ -709,62 +699,94 @@ pub fn prepare_git_context_checkout(
     })
 }
 
-fn prepare_spacesuit_context(
-    declaration: &Value,
+fn prepare_codex_instructions(
+    personal_home: Option<&Path>,
+    sources: &[Value],
     project_root: &Path,
-    output: &mut Vec<ContextInjectionFile>,
+    runtime_user: &str,
+    descriptors: &[ProjectionDescriptor],
+    files: &mut Vec<ProjectionFile>,
 ) -> Result<(), ProjectionError> {
-    if output.len() >= MAX_CONTEXT_INJECTION_FILES {
+    if sources.len() > super::MAX_CONTEXT_INJECTION_FILES {
         return Err(ProjectionError::contract(
             "too many context injection sources are selected",
         ));
     }
-    let source = declaration
-        .get("source")
-        .ok_or_else(|| ProjectionError::contract("a context injection source is absent"))?;
-    if text(source, "base")? != "project" {
-        return Err(ProjectionError::context(
-            "a context injection source must be project-relative",
+    let mut guide = Zeroizing::new(Vec::new());
+    if let Some(home) = personal_home {
+        // Codex selects the first nonblank file, preferring the override.
+        for (id, filename) in super::PERSONAL_CODEX_INSTRUCTION_FILES.into_iter().rev() {
+            let content = match read_stable_allow_empty(&home.join(filename)) {
+                Ok(content) => content,
+                Err(AuthenticationWarning::Missing) => continue,
+                Err(warning) => return Err(map_source_warning(warning)),
+            };
+            if sources.is_empty() {
+                push_file(
+                    id,
+                    descriptor_claim(descriptors, id, ProjectionTargetMechanism::Copy, 0)?,
+                    format!("/home/{runtime_user}/.codex/{filename}"),
+                    0o600,
+                    content,
+                    files,
+                )?;
+            } else if content.expose(|bytes| !String::from_utf8_lossy(bytes).trim().is_empty()) {
+                guide = content.into_zeroizing();
+                break;
+            }
+        }
+    }
+    if sources.is_empty() {
+        return Ok(());
+    }
+    if guide.len() > super::materialize::MAX_PROJECTION_BATCH_CONTENT_BYTES {
+        return Err(ProjectionError::source(
+            "personal Codex instructions exceed the file limit",
         ));
     }
-    let path = resolve_host_path(source, project_root, true)?
-        .expect("a required context injection source is present");
-    let preferred_name = safe_context_name(&path)?;
-    let content = read_stable_allow_empty(&path).map_err(map_source_warning)?;
-    let integrity_digest = content.expose(Digest::of_bytes);
-    output.push(ContextInjectionFile {
-        projection_id: Id::new(text(declaration, "id")?)
-            .map_err(|_| ProjectionError::contract("a projection identifier is invalid"))?,
-        source_identity: Digest::of_json(source)
-            .map_err(|_| ProjectionError::contract("a context source is not canonical"))?,
-        preferred_name,
-        source_version: SourceVersion::random()?,
-        integrity_digest,
-        content,
-    });
-    Ok(())
-}
-
-fn safe_context_name(path: &Path) -> Result<String, ProjectionError> {
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| ProjectionError::context("a context source name is not portable"))?;
-    let mut safe = String::with_capacity(name.len().min(96));
-    for character in name.chars() {
-        if safe.len() >= 96 {
-            break;
+    for declaration in sources {
+        let source = declaration
+            .get("source")
+            .ok_or_else(|| ProjectionError::contract("a context injection source is absent"))?;
+        if text(source, "base")? != "project" {
+            return Err(ProjectionError::context(
+                "a context injection source must be project-relative",
+            ));
         }
-        if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
-            safe.push(character);
+        let path = resolve_host_path(source, project_root, true)?
+            .expect("a required context injection source is present");
+        let content = read_stable_allow_empty(&path).map_err(map_source_warning)?;
+        if content.is_empty() {
+            continue;
+        }
+        let separator = if guide.is_empty() {
+            &b""[..]
         } else {
-            safe.push('_');
+            &b"\n\n"[..]
+        };
+        if guide.len() + separator.len() + content.len()
+            > super::materialize::MAX_PROJECTION_BATCH_CONTENT_BYTES
+        {
+            return Err(ProjectionError::source(
+                "combined Codex instructions exceed the file limit",
+            ));
         }
+        guide.extend_from_slice(separator);
+        content.expose(|bytes| guide.extend_from_slice(bytes));
     }
-    if safe.is_empty() || safe == "." || safe == ".." || safe.starts_with('.') {
-        safe = "SPACESUIT_CONTEXT.md".to_owned();
-    }
-    Ok(safe)
+    push_file(
+        super::CODEX_CONTEXT,
+        descriptor_claim(
+            descriptors,
+            super::CODEX_CONTEXT,
+            ProjectionTargetMechanism::Context,
+            0,
+        )?,
+        format!("/home/{runtime_user}/.codex/AGENTS.md"),
+        0o600,
+        SecretBytes::from_zeroizing(guide),
+        files,
+    )
 }
 
 fn prepare_environment_value(
@@ -2030,9 +2052,9 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ProjectionDeclaration, managed_codex_configuration, prepare_generated_projection_files,
-        prepare_git_context_checkout, prepare_managed_codex_requirements,
-        prepare_spacesuit_context, render_toml, resolve_ssh_material_from_declaration,
+        ProjectionDeclaration, managed_codex_configuration, prepare_codex_instructions,
+        prepare_generated_projection_files, prepare_git_context_checkout,
+        prepare_managed_codex_requirements, render_toml, resolve_ssh_material_from_declaration,
         wildcard_matches,
     };
     use crate::projections::contract::ManagedCodexRequirementsIntent;
@@ -2321,41 +2343,45 @@ mod tests {
     }
 
     #[test]
-    fn spacesuit_context_prepares_ordered_target_free_payloads() {
-        let root = TestDirectory::new();
-        let context = root.path().join(".devcontainer");
-        fs::create_dir_all(&context).unwrap();
-        fs::write(context.join("SPACESUIT_PROJECT.md"), b"# Project\n").unwrap();
-        fs::write(context.join("SECURITY NOTES.md"), b"# Security\n").unwrap();
-        let mut output = Vec::new();
-
-        for (index, name) in ["SPACESUIT_PROJECT.md", "SECURITY NOTES.md"]
-            .into_iter()
-            .enumerate()
-        {
-            prepare_spacesuit_context(
-                &json!({
-                    "id": format!("spacesuit-context-{index}"),
-                    "source": {
-                        "base": "project",
-                        "path": format!(".devcontainer/{name}")
-                    }
-                }),
+    fn codex_context_uses_effective_personal_instructions_and_stable_source_order() {
+        let root = TestDirectory::new_in(&std::env::current_dir().unwrap().join("target"));
+        let home = root.path().join("personal");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(root.path().join("notes")).unwrap();
+        fs::write(home.join("AGENTS.md"), "personal").unwrap();
+        fs::write(root.path().join("guide.md"), "first").unwrap();
+        fs::write(root.path().join("notes/guide.md"), "second").unwrap();
+        let sources = ["guide.md", "notes/guide.md"]
+            .map(|path| json!({"source": {"base":"project", "path":path}}));
+        let descriptor = ProjectionDescriptor {
+            id: crate::projections::CODEX_CONTEXT.into(),
+            source: ProjectionSourceKind::Context,
+            mechanism: ProjectionTargetMechanism::Context,
+            target_claim_id_digests: vec![Digest::of_text("claim")],
+        };
+        let capture = |home, sources: &[serde_json::Value]| {
+            let mut files = Vec::new();
+            prepare_codex_instructions(
+                home,
+                sources,
                 root.path(),
-                &mut output,
-            )
-            .unwrap();
+                "developer",
+                std::slice::from_ref(&descriptor),
+                &mut files,
+            )?;
+            assert_eq!(files.len(), 1);
+            Ok::<_, super::ProjectionError>(files.pop().unwrap().content.into_zeroizing())
+        };
+        for (over, expected) in [(" \n", "personal"), ("override", "override")] {
+            fs::write(home.join("AGENTS.override.md"), over).unwrap();
+            assert_eq!(
+                &**capture(Some(home.as_path()), &sources).unwrap(),
+                format!("{expected}\n\nfirst\n\nsecond").as_bytes()
+            );
         }
-
-        assert_eq!(output.len(), 2);
-        assert_eq!(output[0].preferred_name(), "SPACESUIT_PROJECT.md");
-        assert_eq!(output[1].preferred_name(), "SECURITY_NOTES.md");
-        assert_ne!(output[0].source_identity(), output[1].source_identity());
-        output[0]
-            .content
-            .expose(|bytes| assert_eq!(bytes, b"# Project\n"));
-        output[1]
-            .content
-            .expose(|bytes| assert_eq!(bytes, b"# Security\n"));
+        assert_eq!(&**capture(None, &sources).unwrap(), b"first\n\nsecond");
+        fs::remove_file(root.path().join("guide.md")).unwrap();
+        assert!(capture(None, &sources).is_err());
+        assert_eq!(&**capture(None, &sources[1..]).unwrap(), b"second");
     }
 }

@@ -9,7 +9,7 @@ owners: ['@emyhrer']
 priority: must
 risk: medium
 created: '2026-07-20'
-updated: '2026-08-28'
+updated: '2026-12-28'
 derived_from: [HLR-PLATFORM-001]
 depends_on: []
 applies_nfr: [NFR-PLATFORM-OPS-002, NFR-PLATFORM-PRIV-001]
@@ -93,8 +93,8 @@ And an undeclared collision equal precedence or upstream ref or content drift fa
 Given the owner declares zero or more ordered trusted project context files and ordered local or Git-backed Codex skill sources
 When the workspace is prepared or refreshed
 Then Spacesuit publishes the effective instructions and skills at the pinned Codex release's native discovery locations using deterministic precedence
-And each context file has its own cryptographically random atomically collision-verified workspace name
-And the workspace AGENTS.md begins with one exact @ reference per generated name in configured order while preserving the project's authored content and normal Git status
+And before any tool call Codex sees each selected file's contents in order in the environment's $CODEX_HOME/AGENTS.md alongside the effective personal guidance
+And the repository guide remains independently discoverable, editable, committable and mergeable
 ```
 
 ### AC-9: Optional managed commit attribution
@@ -110,10 +110,13 @@ And removing the setting removes only an unchanged Spacesuit-owned requirements 
 ### AC-10: Personal Codex instructions
 
 At local launch/reconnect, `agents.codex.personal_instructions` (default true)
-SHALL copy only local `AGENTS.md` and `AGENTS.override.md` from `CODEX_HOME` or
-native `~/.codex`, preserving bytes, filenames, and upstream repository layering.
-Missing is a no-op; false skips source access. Refresh, deletion, and opt-out
-SHALL preserve unowned/drifted destinations and remove only unchanged owned copies.
+SHALL select only local `AGENTS.md` and `AGENTS.override.md` from `CODEX_HOME` or
+native `~/.codex`. Without project injection preserve both files verbatim.
+With injection use the nonblank override in preference to the regular file as
+the personal portion of the combined guide. Missing files contribute nothing.
+False skips personal source access and leaves project injection independent.
+Refresh, deletion and opt-out preserve unowned or drifted targets and remove
+only unchanged owned copies.
 Remote controllers SHALL use the captured snapshot, never their own home.
 
 ## Data requirements
@@ -150,18 +153,12 @@ Remote controllers SHALL use the captured snapshot, never their own home.
   selected-content digest; never cache authentication material.
   Host retrieval is controller-side acquisition only: it creates no
   environment route, DNS authority, credential, or backend identity.
-  Each `spacesuit_context.injection.files` source receives an independently
-  generated cryptographically random suffix. Before publication, the complete
-  candidate name is checked against every filesystem entry (including links
-  and broken links) and every Git-index entry, then reserved atomically. The
-  resulting exact `@<generated-name>` references are first in the effective
-  root `AGENTS.md` in configured order, followed by one blank separator and the
-  unchanged authored content. Names remain stable for the managed workspace
-  lifetime. Injection is repeatable, repairs reset content without duplicate
-  references, is excluded from ordinary Git operations, and preserves or
-  restores the authored file and its prior index flags. A source-set change or
-  cleanup removes only ownership-proven generated files, references, and exact
-  exclude entries. Skill sources use a deterministic order of project repository,
+  Compose the selected project files in declaration order after personal
+  guidance, with blank separators. Publish privately in the environment's
+  Codex home. Reserve both native filenames to prevent shadowing. Leave
+  workspace files and Git metadata alone except for verified cleanup of
+  previously managed injection.
+  Skill sources use a deterministic order of project repository,
   explicit owner overlay, configured Git-backed collections, and packaged
   built-ins, with an explicit per-skill override required before a lower
   source replaces a project skill. Only selected skills reach the native Codex
@@ -200,13 +197,10 @@ Remote controllers SHALL use the captured snapshot, never their own home.
 9. duplicate precedence, equal-precedence collision, an overlay path not in
    `explicitOverrides`, and a repository file that names a host path or auth
    handle.
-10. missing, untracked, and tracked `AGENTS.md`; zero, one, and multiple
-    context sources; same-basename sources; existing files, directories,
-    symlinks, broken symlinks, and Git-index-only entries at candidate names;
-    repeated injection, reconnect, reset, authored edits, source removal,
-    refresh, and cleanup. Generated context must remain invisible to normal Git
-    operations, references must remain ordered and unique, and cleanup must not
-    remove an unowned entry.
+10. Missing, untracked and tracked repository guides, edits, commits and
+    incoming guide changes. Cover same-basename sources, personal override
+    precedence and opt-out, reconnect, replacement, removal, unowned files,
+    links, drift and the transition from a managed workspace guide.
 
 ## Observability evidence
 

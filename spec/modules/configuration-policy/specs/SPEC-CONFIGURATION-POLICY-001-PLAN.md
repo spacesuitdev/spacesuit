@@ -7,7 +7,7 @@ status: draft
 module: configuration-policy
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-12-14'
+updated: '2026-12-28'
 implements:
 - FR-CONFIGURATION-POLICY-001-CONFIG
 - FR-CONFIGURATION-POLICY-002-PLAN
@@ -203,8 +203,7 @@ carry both selections unchanged in the fingerprinted lifecycle plan.
    substitution; a configured manager names its adapter and opaque entry.
    Retain `spacesuit_context.injection.files` as an optional ordered list of
    unique project-relative regular-file sources with no authored target or
-   precedence. Later projection assigns every source an independently
-   generated collision-safe target and ordered `AGENTS.md` reference.
+   precedence. Projection owns the effective Codex home instructions.
    Reject unsupported provider-native fragments, mixed ICMP/transport routes,
    mismatched absolute/relative paths, and raw secret-source values. Validate
    privileged and no-new-privileges booleans, disjoint Linux capability
