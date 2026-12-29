@@ -7,7 +7,7 @@ status: draft
 module: environment
 owners: ['@emyhrer']
 created: '2026-07-20'
-updated: '2026-09-18'
+updated: '2026-12-28'
 implements:
 - FR-ENVIRONMENT-001-IMAGES
 - FR-ENVIRONMENT-002-TOOLS
@@ -54,7 +54,10 @@ utilities; the project image owns the project toolchain.
    for native launch and Dev Containers.
 3. On ordinary launch, inspect the local service image first and pull only when
    absent. Resolve the selected result to one immutable digest and validate
-   platform and image-contract compatibility.
+   platform and image-contract compatibility. When reusing an existing
+   local Compose project image, recognize the original Spacesuit v1 label
+   only if the current key is absent. Keep the current label requirement
+   for registry resolution and new builds.
 4. Build only when `container.compose_build` is true and the stable service
    image is absent, or when the owner supplies `--rebuild`.
 5. Before a build, require contained regular Compose, context, Dockerfile, and
